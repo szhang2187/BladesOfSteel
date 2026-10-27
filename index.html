@@ -749,13 +749,13 @@
       <div class="help-panel" data-help-panel="single">
         <p><strong>Player 1:</strong> A and D move, W jumps, W again double jumps, E attacks, and R dashes.</p>
         <p><strong>Player 2:</strong> Left and Right arrows move, Up jumps, Up again double jumps, Enter attacks, and / dashes.</p>
-        <p><strong>Weapons:</strong> You start with fists (8 damage). Swords (20 damage, longer reach) appear on glowing platforms. Stand at one and press your attack key to grab it.</p>
+        <p><strong>Weapons:</strong> You start with fists (8 damage). Glowing platforms hold a sword (20), a long spear (18, slow) or a warhammer (40, very slow). Stand at one and press your attack key to grab it.</p>
         <p>Dashing briefly makes you invulnerable.</p>
       </div>
       <div class="help-panel is-hidden" data-help-panel="multi">
-        <p><strong>Controls:</strong> A and D move, Space jumps (twice to double jump), left click attacks, right click throws your sword, E grabs a sword, and Q dashes.</p>
-        <p><strong>Weapons:</strong> You start with fists (8 damage). Swords (20 damage, longer reach) appear on glowing platforms. Stand at one and press E to grab it.</p>
-        <p><strong>Throw:</strong> A thrown sword arcs down and deals 50 damage. A miss sticks where it lands, for anyone to grab.</p>
+        <p><strong>Controls:</strong> A and D move, Space jumps (twice to double jump), left click attacks, right click throws your weapon, E grabs one, and Q dashes.</p>
+        <p><strong>Weapons:</strong> You start with fists (8). Glowing platforms hold a sword (20), a long spear (18, slow) or a warhammer (40, very slow).</p>
+        <p><strong>Throw:</strong> Throws arc down. A sword hits for 50, a spear 65 and farthest, a warhammer 50 but short. A miss sticks where it lands.</p>
         <p><strong>Dash:</strong> You can't be hit while dashing, so use Q to slip through an attack.</p>
       </div>
       <button class="menu-button help-back-button" type="button">Back</button>
@@ -821,7 +821,7 @@
       <div class="match-found-box is-hidden">Match Found!</div>
       <div class="matchmaking-panel">
         <p class="matchmaking-status">Connecting to the multiplayer network...</p>
-        <p><strong>Controls:</strong> A and D move, Space jumps, left click attacks, right click throws your sword, E grabs a sword, and Q dashes forward through attacks.</p>
+        <p><strong>Controls:</strong> A and D move, Space jumps, left click attacks, right click throws your weapon, E grabs a weapon, and Q dashes forward through attacks.</p>
         <p>Win by taking all three lives from your opponent.</p>
         <button class="menu-button cancel-matchmaking-button" type="button">Cancel</button>
       </div>
@@ -983,7 +983,7 @@
     ];
 
     // Multiplayer uses the same controls for each player on their own device. The mouse fights
-    // (left button attacks, right button throws the sword), E grabs a sword, and Q dashes;
+    // (left button attacks, right button throws your weapon), E grabs a weapon, and Q dashes;
     // R still dashes too, so players who learned the old key are not caught out.
     const MULTIPLAYER_KEYS = {
       left: "KeyA",
@@ -997,23 +997,34 @@
     const MULTIPLAYER_MOUSE_BUTTONS = { attack: 0, throw: 2 };
 
     // Combat, movement, timing, and match tuning values.
-    // Fighters start with fists; a sword from a weapon platform hits harder and reaches farther.
+    // Fighters start with fists; weapon platforms hold a sword, a spear, or a warhammer.
     // Reach is measured in fighter widths past the attacker's leading edge; times are in ms.
+    // A thrown weapon (online) leaves the hand at chest height and falls under the same gravity
+    // as the fighters. In `throw`, speed and lift are fractions of the frame's width and height per
+    // second (on flat ground a sword carries about half the arena, a spear three quarters, and a
+    // warhammer a third), tip is how far its leading end sits ahead of its middle (a fraction of
+    // the frame height, matching the drawing), box is its hit box in fighter widths and heights,
+    // and spin (radians a second) makes it tumble end over end instead of flying point first.
     const WEAPONS = {
       fists: { damage: 8, reach: .8, duration: 200, activeStart: 50, activeEnd: 140, cooldown: 340 },
-      sword: { damage: 20, reach: 1.9, duration: 260, activeStart: 80, activeEnd: 190, cooldown: 520 }
+      sword: {
+        damage: 20, reach: 1.9, duration: 260, activeStart: 80, activeEnd: 190, cooldown: 520,
+        throw: { damage: 50, speed: 1.15, lift: .4, tip: .032, box: [.45, .2], spin: 0 }
+      },
+      spear: {
+        damage: 18, reach: 2.8, duration: 340, activeStart: 140, activeEnd: 250, cooldown: 760,
+        throw: { damage: 65, speed: 1.45, lift: .45, tip: .058, box: [.6, .15], spin: 0 }
+      },
+      warhammer: {
+        damage: 40, reach: 1.4, duration: 440, activeStart: 240, activeEnd: 340, cooldown: 950,
+        throw: { damage: 50, speed: .6, lift: .5, tip: .029, box: [.45, .3], spin: 13 }
+      }
     };
-    // A thrown sword leaves the hand at chest height, flies fast and slightly upward, and falls
-    // under the same gravity as the fighters: on flat ground it carries about half the arena,
-    // and much farther from up high. Speeds are fractions of the frame's width or height per second.
-    const THROWN_SWORD_DAMAGE = 50;
-    const THROW_SPEED_PER_WIDTH = 1.15;
-    const THROW_LIFT_PER_HEIGHT = .4;
+    // The weapons that turn up on platforms, in the order the network refers to them.
+    const WEAPON_KINDS = ["sword", "spear", "warhammer"];
     const THROW_RECOVERY = 240;
-    const THROWN_SWORD_BOUNCE = .35;
-    // Half a sword's length as a fraction of the frame height (the 21-pixel blade on the 360-pixel scene).
-    const THROWN_SWORD_HALF_LENGTH = .029;
-    const THROWN_SWORD_STEP = 8;
+    const THROWN_WEAPON_BOUNCE = .35;
+    const THROWN_WEAPON_STEP = 8;
     // Movement scales with the frame, so every screen size plays the same.
     const FIGHTER_WIDTH_FRACTION = .036;
     const FIGHTER_HEIGHT_FRACTION = .114;
@@ -1048,12 +1059,12 @@
     const MULTIPLAYER_LAG_COMPENSATION_MAX = 300;
     const MULTIPLAYER_REMOTE_COOLDOWN_SLACK = 100;
     const MULTIPLAYER_FAST_CHANNEL_ID = 9;
-    // Thrown swords online: how long a guest waits for the host to accept its throw, how quickly
-    // the opponent's sword catches up from their (delayed) fighter to the present, and how far a
+    // Thrown weapons online: how long a guest waits for the host to accept its throw, how quickly
+    // the opponent's weapon catches up from their (delayed) fighter to the present, and how far a
     // host update may trail this screen before it overrules a prediction.
     const THROW_ACK_TIMEOUT = 1500;
-    const THROWN_SWORD_CATCH_UP = 300;
-    const THROWN_SWORD_SYNC_SLACK = 100;
+    const THROWN_WEAPON_CATCH_UP = 300;
+    const THROWN_WEAPON_SYNC_SLACK = 100;
 
     // Multiplayer networking settings. Every lobby has two paths between players:
     // - Relay: public MQTT brokers over secure WebSockets. Works on any network that can
@@ -1061,8 +1072,8 @@
     // - Direct: a WebRTC link set up by Trystero. Lower latency, but some networks block it.
     // Match traffic uses the direct link while it is healthy and falls back to the relay.
     // Bump these when the snapshot format changes so old and new pages never share a lobby.
-    const MULTIPLAYER_APP_ID = "blades-of-steel-szhang2187-v8";
-    const MULTIPLAYER_ROOM_PREFIX = "code-lobby-v6";
+    const MULTIPLAYER_APP_ID = "blades-of-steel-szhang2187-v9";
+    const MULTIPLAYER_ROOM_PREFIX = "code-lobby-v7";
     const MULTIPLAYER_MAP_ID = "weizen";
     // Library versions are pinned: unpinned imports silently pulled in breaking API changes.
     const TRYSTERO_MODULE_URL = "https://cdn.jsdelivr.net/npm/@trystero-p2p/nostr@0.26.0/+esm";
@@ -1245,9 +1256,9 @@
     const weaponPlatforms = [];
     let nextWeaponId = 1;
     let nextWeaponSpawnAt = 0;
-    // Swords in flight or stuck where they landed. Each thrower numbers its own throws, and the
+    // Weapons in flight or stuck where they landed. Each thrower numbers its own throws, and the
     // thrower's index is folded into the id (player 1's ids are even, player 2's odd).
-    const thrownSwords = [];
+    const thrownWeapons = [];
     let nextThrowNumber = 1;
     const multiplayerModulePromises = new Map();
 
@@ -1315,7 +1326,7 @@
       };
     }
 
-    // Weapon platforms are real platforms (fighters can stand on them) that carry a sword.
+    // Weapon platforms are real platforms (fighters can stand on them) that carry a weapon.
     // The host, or the local game, owns this list; a multiplayer guest mirrors it from snapshots.
     function weaponPlatformRects(frame) {
       return weaponPlatforms.map((weapon) => ({
@@ -1718,26 +1729,52 @@
       return Number(heldKeys.has(player.rightKey)) - Number(heldKeys.has(player.leftKey));
     }
 
-    // A thrown sword reuses the swing sample, slowed into a heavier whoosh (rate below 1).
-    function playSwingSound(weapon = "sword", rate = 1) {
+    // Every swing reuses the sword sample: punches sped up and softened into a lighter whoosh, the
+    // heavier weapons slowed into deeper ones. A throw passes a slower rate for its own whoosh.
+    const SWING_SOUND_RATES = { fists: 1.6, sword: 1, spear: .9, warhammer: .62 };
+
+    function playSwingSound(weapon = "sword", rate = SWING_SOUND_RATES[weapon] || 1) {
       const sound = swingSounds[nextSwingSound];
-      const punch = weapon !== "sword";
       nextSwingSound = (nextSwingSound + 1) % swingSounds.length;
       sound.currentTime = 0;
-      // Punches reuse the sword sample, sped up and softened into a lighter whoosh.
       sound.preservesPitch = false;
-      sound.playbackRate = (punch ? 1.6 : 1) * rate;
-      sound.volume = swingVolume * (punch ? .7 : 1);
+      sound.playbackRate = rate;
+      sound.volume = swingVolume * (weapon === "fists" ? .7 : 1);
       sound.play().catch(() => {});
     }
 
     let synthAudioContext = null;
+    let impactNoise = null;
 
     // Pickup chimes and impacts are synthesized so no extra sound files are needed.
     function synthAudio() {
       synthAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
       return synthAudioContext;
     }
+
+    // Starting the audio engine takes a few dozen milliseconds, enough to stutter a frame or two,
+    // so the first click or key press (in a menu) starts it rather than the first chime in a fight.
+    // Browsers also only let a page start audio from a click or key press.
+    function warmUpAudio() {
+      try {
+        const audio = synthAudio();
+
+        if (audio.state === "suspended") {
+          audio.resume().catch(() => {});
+        }
+
+        // A moment of silence gets sound flowing through the whole pipeline ahead of time too.
+        const silence = audio.createBufferSource();
+        silence.buffer = audio.createBuffer(1, 1, audio.sampleRate);
+        silence.connect(audio.destination);
+        silence.start();
+      } catch (error) {
+        // Sound is optional.
+      }
+    }
+
+    window.addEventListener("pointerdown", warmUpAudio, { once: true, capture: true });
+    window.addEventListener("keydown", warmUpAudio, { once: true, capture: true });
 
     // A short rising chime.
     function playPickupSound() {
@@ -1762,7 +1799,7 @@
       }
     }
 
-    // A thrown sword thunking into a platform, clanging off the arena's edge, or striking a fighter:
+    // A thrown weapon thunking into a platform, clanging off the arena's edge, or striking a fighter:
     // a falling tone for the body of the sound plus a burst of noise for the crunch.
     const IMPACT_SOUNDS = {
       stick: { from: 220, to: 70, length: .18, volume: .16, wave: "triangle" },
@@ -1787,17 +1824,20 @@
         tone.start(start);
         tone.stop(start + length);
 
-        const noise = audio.createBufferSource();
-        const samples = audio.createBuffer(1, Math.floor(audio.sampleRate * .07), audio.sampleRate);
-        const data = samples.getChannelData(0);
+        // The fading burst of noise is made once and shared by every impact.
+        if (!impactNoise) {
+          impactNoise = audio.createBuffer(1, Math.floor(audio.sampleRate * .07), audio.sampleRate);
+          const data = impactNoise.getChannelData(0);
 
-        for (let index = 0; index < data.length; index += 1) {
-          data[index] = (Math.random() * 2 - 1) * (1 - index / data.length);
+          for (let index = 0; index < data.length; index += 1) {
+            data[index] = (Math.random() * 2 - 1) * (1 - index / data.length);
+          }
         }
 
+        const noise = audio.createBufferSource();
         const noiseGain = audio.createGain();
         noiseGain.gain.value = volume * .5 * swingVolume;
-        noise.buffer = samples;
+        noise.buffer = impactNoise;
         noise.connect(noiseGain);
         noiseGain.connect(audio.destination);
         noise.start(start);
@@ -1809,7 +1849,7 @@
     // Weapon platforms: spawning, expiry, and pickup. Only the host (or the local game) runs these.
     function resetWeapons(now = performance.now()) {
       weaponPlatforms.length = 0;
-      thrownSwords.length = 0;
+      thrownWeapons.length = 0;
       nextWeaponSpawnAt = now + WEAPON_FIRST_SPAWN_DELAY;
       players.forEach((player) => {
         player.weapon = "fists";
@@ -1837,7 +1877,7 @@
         const crowded = platforms.some((platform) => platform.left < right + .02 && platform.right > left - .02 && Math.abs(platform.y - y) < .125);
         const blocked = keepOut.some(([keepLeft, keepRight, keepBottom, keepTop]) => left < keepRight && right > keepLeft && y > keepBottom && y < keepTop);
         // A jump must top out below any platform overhead, or it carries the fighter past the
-        // sword and onto that platform instead.
+        // weapon and onto that platform instead.
         const headroom = Math.min(Infinity, ...platforms
           .filter((platform) => platform.left < right && platform.right > left && platform.y > y)
           .map((platform) => platform.y - y));
@@ -1866,11 +1906,11 @@
         }
       }
 
-      // A thrown sword, in the air or stuck where it landed, is up for grabs like a platform's.
-      const swordWaiting = weaponPlatforms.some((weapon) => !weapon.takenAt) || thrownSwords.length > 0;
-      const someoneUnarmed = players.some((player) => player.weapon !== "sword");
+      // A thrown weapon, in the air or stuck where it landed, is up for grabs like a platform's.
+      const weaponWaiting = weaponPlatforms.some((weapon) => !weapon.takenAt) || thrownWeapons.length > 0;
+      const someoneUnarmed = players.some((player) => player.weapon === "fists");
 
-      if (now < nextWeaponSpawnAt || swordWaiting || !someoneUnarmed) {
+      if (now < nextWeaponSpawnAt || weaponWaiting || !someoneUnarmed) {
         return;
       }
 
@@ -1881,11 +1921,13 @@
         return;
       }
 
-      weaponPlatforms.push({ id: nextWeaponId, left: spot.left, y: spot.y, spawnedAt: now, takenAt: 0 });
+      // Each platform holds a sword, a spear, or a warhammer, at random.
+      const kind = WEAPON_KINDS[Math.floor(Math.random() * WEAPON_KINDS.length)];
+      weaponPlatforms.push({ id: nextWeaponId, kind, left: spot.left, y: spot.y, spawnedAt: now, takenAt: 0 });
       nextWeaponId += 1;
     }
 
-    // A fighter can grab a sword while standing on its platform or jumping up beside it.
+    // A fighter can grab a weapon while standing on its platform or jumping up beside it.
     function nearbyWeaponPlatform(player, rects) {
       const width = player.el.offsetWidth || gameFrame.clientWidth * FIGHTER_WIDTH_FRACTION;
       const height = player.el.offsetHeight || gameFrame.clientHeight * FIGHTER_HEIGHT_FRACTION;
@@ -1897,39 +1939,40 @@
         && player.y <= rect.y + height * .8) || null;
     }
 
-    // Where a landed sword is stuck: the point of its blade, in pixels (y up from the bottom).
-    // A sword stuck in a moving platform rides along with it.
-    function restingSwordAnchor(rest, rects, frame) {
+    // Where a landed weapon is stuck: its leading end (a point, or a hammer's head), in pixels
+    // (y up from the bottom). A weapon stuck in a moving platform rides along with it.
+    function restingWeaponAnchor(rest, rects, frame) {
       const support = rects.find((rect) => rect.id === rest.support);
       return support
         ? { x: support.left + rest.offset * frame.width, y: support.y }
         : { x: rest.x * frame.width, y: rest.y * frame.height };
     }
 
-    // A landed sword can be grabbed by a fighter standing beside it, or jumping up past it.
-    function nearbyThrownSword(player, rects, frame, now) {
+    // A landed weapon can be grabbed by a fighter standing beside it, or jumping up past it.
+    function nearbyThrownWeapon(player, rects, frame, now) {
       const width = player.el.offsetWidth || frame.width * FIGHTER_WIDTH_FRACTION;
       const height = player.el.offsetHeight || frame.height * FIGHTER_HEIGHT_FRACTION;
       const center = player.x + width / 2;
 
-      return thrownSwords.find((sword) => {
-        const state = sword.fallen ? null : swordStateAt(sword, now);
+      return thrownWeapons.find((thrown) => {
+        const state = thrown.fallen ? null : thrownWeaponStateAt(thrown, now);
 
         if (!state?.resting) {
           return false;
         }
 
-        const anchor = restingSwordAnchor(state.segment, rects, frame);
+        const anchor = restingWeaponAnchor(state.segment, rects, frame);
         return Math.abs(center - anchor.x) <= width * 1.1
           && player.y >= anchor.y - height * .5
           && player.y <= anchor.y + height * .8;
       }) || null;
     }
 
+    // Only an empty-handed fighter picks a weapon up (throwing one is how to let it go).
     function tryPickUpWeapon(playerIndex, now) {
       const player = players[playerIndex];
 
-      if (player.weapon === "sword" || player.isDead) {
+      if (player.weapon !== "fists" || player.isDead) {
         return false;
       }
 
@@ -1938,7 +1981,7 @@
       const fighter = view ? { ...player, x: view.x, y: view.y } : player;
       const frame = frameSize();
       const target = nearbyWeaponPlatform(fighter, weaponPlatformRects(frame));
-      const thrown = target ? null : nearbyThrownSword(fighter, mapPlatformRects(platformClock(now)), frame, now);
+      const thrown = target ? null : nearbyThrownWeapon(fighter, mapPlatformRects(platformClock(now)), frame, now);
 
       if (!target && !thrown) {
         return false;
@@ -1951,11 +1994,12 @@
 
       if (target) {
         target.weapon.takenAt = now;
+        player.weapon = target.weapon.kind;
       } else {
-        thrownSwords.splice(thrownSwords.indexOf(thrown), 1);
+        thrownWeapons.splice(thrownWeapons.indexOf(thrown), 1);
+        player.weapon = thrown.weapon;
       }
 
-      player.weapon = "sword";
       nextWeaponSpawnAt = Math.max(nextWeaponSpawnAt, now + WEAPON_RESPAWN_DELAY_MIN + Math.random() * (WEAPON_RESPAWN_DELAY_MAX - WEAPON_RESPAWN_DELAY_MIN));
       playPickupSound();
       sendMultiplayerState(true);
@@ -2204,8 +2248,8 @@
         return false;
       }
 
-      // Locally the attack key doubles as "pick up" when an unarmed fighter is at a sword.
-      // Online games grab swords with their own key (E), so a click always swings.
+      // Locally the attack key doubles as "pick up" when an unarmed fighter is at a weapon.
+      // Online games grab weapons with their own key (E), so a click always swings.
       if (!multiplayerMatchActive() && tryPickUpWeapon(playerIndex, now)) {
         return true;
       }
@@ -2236,12 +2280,13 @@
       return true;
     }
 
-    // Thrown swords. A sword's path is a list of segments: ballistic flights (the throw, then a
-    // harmless tumble after it strikes a fighter or the arena's edge) and finally a rest, stuck in
-    // a platform. Positions are fractions of the frame with y measured up from the bottom, so every
-    // screen agrees on them, and any moment of the path can be worked out exactly. That is what
-    // lets each screen show the opponent's throws on its own timeline.
-    function swordLaunchPoint(player, frame) {
+    // Thrown weapons. A thrown weapon's path is a list of segments: ballistic flights (the throw,
+    // then a harmless tumble after it strikes a fighter or the arena's edge) and finally a rest,
+    // stuck in a platform. Positions are fractions of the frame with y measured up from the bottom,
+    // so every screen agrees on them, and any moment of the path can be worked out exactly. That is
+    // what lets each screen show the opponent's throws on its own timeline. A segment's `cause` says
+    // what started it, so each screen can play the right effect when it gets there.
+    function throwLaunchPoint(player, frame) {
       const round4 = (value) => Math.round(value * 10000) / 10000;
       const facing = player.facing < 0 ? -1 : 1;
       return {
@@ -2251,11 +2296,13 @@
       };
     }
 
-    function launchSword({ id, owner, x, y, facing, at, viewLag = 0 }) {
-      const sword = {
+    function launchThrownWeapon({ id, owner, weapon, x, y, facing, at, viewLag = 0 }) {
+      const { speed, lift } = WEAPONS[weapon].throw;
+      const thrown = {
         id,
         owner,
-        segments: [{ at, x, y, vx: facing * THROW_SPEED_PER_WIDTH, vy: THROW_LIFT_PER_HEIGHT, harmful: true, kind: "throw" }],
+        weapon,
+        segments: [{ at, x, y, vx: facing * speed, vy: lift, harmful: true, cause: "throw" }],
         simAt: at,
         createdAt: performance.now(),
         // Online bookkeeping: whether the host has listed it, whether a guest may still predict
@@ -2269,31 +2316,31 @@
         revealLag: 0,
         shownSegment: null
       };
-      thrownSwords.push(sword);
-      return sword;
+      thrownWeapons.push(thrown);
+      return thrown;
     }
 
-    // The sword leaves the hand at once and the fighter is back to fists.
-    function throwSword(playerIndex) {
+    // The weapon leaves the hand at once and the fighter is back to fists.
+    function throwWeapon(playerIndex) {
       const player = players[playerIndex];
       const now = performance.now();
 
-      if (!player || player.isDead || gameOver || roundResetTimer || player.isDashing || player.isAttacking || player.weapon !== "sword") {
+      if (!player || player.isDead || gameOver || roundResetTimer || player.isDashing || player.isAttacking || player.weapon === "fists") {
         return null;
       }
 
-      const sword = launchSword({ id: playerIndex + 2 * nextThrowNumber, owner: playerIndex, ...swordLaunchPoint(player, frameSize()), at: now });
+      const thrown = launchThrownWeapon({ id: playerIndex + 2 * nextThrowNumber, owner: playerIndex, weapon: player.weapon, ...throwLaunchPoint(player, frameSize()), at: now });
       nextThrowNumber += 1;
       player.weapon = "fists";
       player.attackReadyAt = Math.max(player.attackReadyAt, now + THROW_RECOVERY);
       sendMultiplayerState(true);
-      return sword;
+      return thrown;
     }
 
-    function currentSwordSegment(sword, time) {
+    function currentThrowSegment(thrown, time) {
       let segment = null;
 
-      sword.segments.forEach((candidate) => {
+      thrown.segments.forEach((candidate) => {
         if (candidate.at <= time) {
           segment = candidate;
         }
@@ -2302,7 +2349,7 @@
       return segment;
     }
 
-    function swordFlightAt(segment, time) {
+    function throwFlightAt(segment, time) {
       const seconds = Math.max(0, time - segment.at) / 1000;
       return {
         x: segment.x + segment.vx * seconds,
@@ -2313,30 +2360,31 @@
       };
     }
 
-    // Where a sword is at a given moment: flying, stuck in a platform, or (before the throw) nowhere.
-    function swordStateAt(sword, time) {
-      const segment = currentSwordSegment(sword, time);
+    // Where a weapon is at a given moment: flying, stuck in a platform, or (before the throw) nowhere.
+    function thrownWeaponStateAt(thrown, time) {
+      const segment = currentThrowSegment(thrown, time);
 
       if (!segment) {
         return null;
       }
 
-      return segment.resting ? { resting: true, segment } : swordFlightAt(segment, time);
+      return segment.resting ? { resting: true, segment } : throwFlightAt(segment, time);
     }
 
-    // The point of the blade, half a sword's length ahead of its middle along the flight path.
-    function swordTip(flight, frame) {
+    // The weapon's leading end, `tip` (a fraction of the frame height) ahead of its middle along
+    // the flight path. That end is what sticks into a platform.
+    function thrownWeaponTip(flight, frame, tip) {
       const vx = flight.vx * frame.width;
       const vy = flight.vy * frame.height;
       const speed = Math.hypot(vx, vy) || 1;
       return {
-        x: flight.x + vx / speed * THROWN_SWORD_HALF_LENGTH * frame.height / frame.width,
-        y: flight.y + vy / speed * THROWN_SWORD_HALF_LENGTH
+        x: flight.x + vx / speed * tip * frame.height / frame.width,
+        y: flight.y + vy / speed * tip
       };
     }
 
-    // The highest platform whose top the point of the blade crossed on its way down.
-    function swordLanding(platforms, tipBefore, tipAfter) {
+    // The highest platform whose top the leading end crossed on its way down.
+    function thrownWeaponLanding(platforms, tipBefore, tipAfter) {
       let landing = null;
 
       platforms.forEach((platform) => {
@@ -2355,37 +2403,38 @@
       return landing;
     }
 
-    // The fighter a flying sword is striking, if any. It never hits its thrower, a fighter who is
+    // The fighter a flying weapon is striking, if any. It never hits its thrower, a fighter who is
     // down, or one dashing through it.
-    function swordStrikes(sword, flight, time, frame) {
-      const defenderIndex = sword.owner === 0 ? 1 : 0;
+    function thrownWeaponStrikes(thrown, flight, time, frame) {
+      const defenderIndex = thrown.owner === 0 ? 1 : 0;
       let defender = players[defenderIndex];
 
       if (!defender || defender.isDead || defender.isDashing || defender.hp <= 0) {
         return -1;
       }
 
-      // Lag compensation: the host checks a guest's sword against where the guest's screen showed
+      // Lag compensation: the host checks a guest's throw against where the guest's screen showed
       // the host's fighter at that moment of the flight.
-      if (multiplayerMatchActive() && multiplayer.isHost && sword.owner === multiplayer.remotePlayerIndex && sword.viewLag) {
-        const seen = hostPositionAt(time - sword.viewLag);
+      if (multiplayerMatchActive() && multiplayer.isHost && thrown.owner === multiplayer.remotePlayerIndex && thrown.viewLag) {
+        const seen = hostPositionAt(time - thrown.viewLag);
         defender = seen ? { ...defender, x: seen.x, y: seen.y } : defender;
       }
 
       const width = defender.el.offsetWidth || frame.width * FIGHTER_WIDTH_FRACTION;
       const height = defender.el.offsetHeight || frame.height * FIGHTER_HEIGHT_FRACTION;
+      const [boxWidth, boxHeight] = WEAPONS[thrown.weapon].throw.box;
       const x = flight.x * frame.width;
       const y = flight.y * frame.height;
-      const overlaps = x + width * .45 > defender.x && x - width * .45 < defender.x + width
-        && y + height * .2 > defender.y && y - height * .2 < defender.y + height;
+      const overlaps = x + width * boxWidth > defender.x && x - width * boxWidth < defender.x + width
+        && y + height * boxHeight > defender.y && y - height * boxHeight < defender.y + height;
       return overlaps ? defenderIndex : -1;
     }
 
-    // Moves every thrown sword along to `now` in small steps: strikes (decided by the host or the
+    // Moves every thrown weapon along to `now` in small steps: strikes (decided by the host or the
     // local game; a guest predicts only its own), bounces off the arena's edges, sticking into
     // platforms, and dropping into the void.
-    function updateThrownSwords(now, allowHits) {
-      if (!thrownSwords.length) {
+    function updateThrownWeapons(now, allowHits) {
+      if (!thrownWeapons.length) {
         return;
       }
 
@@ -2398,41 +2447,42 @@
         y: rect.y / frame.height
       }));
 
-      for (let index = thrownSwords.length - 1; index >= 0; index -= 1) {
-        const sword = thrownSwords[index];
-        let time = sword.simAt;
+      for (let index = thrownWeapons.length - 1; index >= 0; index -= 1) {
+        const thrown = thrownWeapons[index];
+        const profile = WEAPONS[thrown.weapon].throw;
+        let time = thrown.simAt;
 
-        while (time < now && !sword.fallen) {
-          const segment = currentSwordSegment(sword, time);
+        while (time < now && !thrown.fallen) {
+          const segment = currentThrowSegment(thrown, time);
 
           if (!segment) {
-            time = Math.min(now, sword.segments[0]?.at ?? now);
+            time = Math.min(now, thrown.segments[0]?.at ?? now);
             continue;
           }
 
           if (segment.resting) {
-            // A sword stuck in a weapon platform falls again once the platform crumbles away.
+            // A weapon stuck in a weapon platform falls again once the platform crumbles away.
             if (segment.support && !platforms.some((platform) => platform.id === segment.support)) {
-              sword.segments.push({ at: now, x: segment.x, y: segment.y + THROWN_SWORD_HALF_LENGTH, vx: 0, vy: 0, harmful: false, kind: "drop" });
+              thrown.segments.push({ at: now, x: segment.x, y: segment.y + profile.tip, vx: 0, vy: 0, harmful: false, cause: "drop" });
             }
 
             break;
           }
 
-          const next = Math.min(now, time + THROWN_SWORD_STEP);
-          const before = swordFlightAt(segment, time);
-          const after = swordFlightAt(segment, next);
+          const next = Math.min(now, time + THROWN_WEAPON_STEP);
+          const before = throwFlightAt(segment, time);
+          const after = throwFlightAt(segment, next);
 
-          if (segment.harmful && allowHits && (decides || (sword.owner === multiplayer.localPlayerIndex && sword.predictHits))) {
-            const struck = swordStrikes(sword, after, next, frame);
+          if (segment.harmful && allowHits && (decides || (thrown.owner === multiplayer.localPlayerIndex && thrown.predictHits))) {
+            const struck = thrownWeaponStrikes(thrown, after, next, frame);
 
             if (struck >= 0) {
-              // Only the host (or the local game) deals damage; a guest just shows its sword glance off.
+              // Only the host (or the local game) deals damage; a guest just shows its throw glance off.
               if (decides) {
-                damagePlayer(struck, THROWN_SWORD_DAMAGE);
+                damagePlayer(struck, profile.damage);
               }
 
-              sword.segments.push({ at: next, x: after.x, y: after.y, vx: -after.vx * .25, vy: THROWN_SWORD_BOUNCE, harmful: false, kind: "hit" });
+              thrown.segments.push({ at: next, x: after.x, y: after.y, vx: -after.vx * .25, vy: THROWN_WEAPON_BOUNCE, harmful: false, cause: "hit" });
               sendMultiplayerState(true);
               time = next;
               continue;
@@ -2440,31 +2490,31 @@
           }
 
           if (after.x < .005 || after.x > .995) {
-            sword.segments.push({ at: next, x: clamp(after.x, .005, .995), y: after.y, vx: -after.vx * .3, vy: after.vy, harmful: false, kind: "wall" });
+            thrown.segments.push({ at: next, x: clamp(after.x, .005, .995), y: after.y, vx: -after.vx * .3, vy: after.vy, harmful: false, cause: "wall" });
             time = next;
             continue;
           }
 
-          const landing = after.vy < 0 ? swordLanding(platforms, swordTip(before, frame), swordTip(after, frame)) : null;
+          const landing = after.vy < 0 ? thrownWeaponLanding(platforms, thrownWeaponTip(before, frame, profile.tip), thrownWeaponTip(after, frame, profile.tip)) : null;
 
           if (landing) {
             const at = time + (next - time) * landing.share;
-            const flight = swordFlightAt(segment, at);
-            // Stuck point first and steeply enough to read as stuck, whatever angle it came down at.
+            const flight = throwFlightAt(segment, at);
+            // Stuck leading end first and steeply enough to read as stuck, whatever angle it came down at.
             const angle = clamp(Math.atan2(-flight.vy * frame.height, flight.vx * frame.width), .8, Math.PI - .8);
-            sword.segments.push({ at, resting: true, x: landing.x, y: landing.platform.y, angle, support: landing.platform.id, offset: landing.x - landing.platform.left });
+            thrown.segments.push({ at, resting: true, x: landing.x, y: landing.platform.y, angle, support: landing.platform.id, offset: landing.x - landing.platform.left });
             sendMultiplayerState(true);
             break;
           }
 
           if (after.y < -.2) {
             if (decides) {
-              thrownSwords.splice(index, 1);
+              thrownWeapons.splice(index, 1);
               nextWeaponSpawnAt = Math.max(nextWeaponSpawnAt, now + WEAPON_FIRST_SPAWN_DELAY);
               sendMultiplayerState(true);
             } else {
-              sword.fallen = true;
-              sword.fallenAt = next;
+              thrown.fallen = true;
+              thrown.fallenAt = next;
             }
 
             break;
@@ -2473,7 +2523,7 @@
           time = next;
         }
 
-        sword.simAt = now;
+        thrown.simAt = now;
       }
     }
 
@@ -2510,7 +2560,7 @@
         player.attackView = null;
         player.el.classList.remove("is-attacking", "is-dashing", "is-dead", "is-hit", "is-walking");
       });
-      // Every round starts with bare fists and a fresh race for the first sword.
+      // Every round starts with bare fists and a fresh race for the first weapon.
       resetWeapons();
       placePlayers();
       sendMultiplayerState(true);
@@ -3318,19 +3368,20 @@
       }
     }
 
-    // The guest's sword is already flying on the guest's screen. The host flies its own copy from
+    // The guest's weapon is already flying on the guest's screen. The host flies its own copy from
     // the same spot and the same moment (converted to the host's clock), and judges its strikes
-    // against where the guest's screen showed the host's fighter.
+    // against where the guest's screen showed the host's fighter. Which weapon it is comes from the
+    // host's own record of what the guest holds.
     function acceptGuestThrow(data) {
       const index = multiplayer.remotePlayerIndex;
       const player = players[index];
       const now = performance.now();
 
-      if (data.r !== multiplayer.round || player.isDead || player.weapon !== "sword" || gameOver || roundResetTimer) {
+      if (data.r !== multiplayer.round || player.isDead || player.weapon === "fists" || gameOver || roundResetTimer) {
         return;
       }
 
-      if (typeof data.id !== "number" || data.id % 2 !== index || thrownSwords.some((sword) => sword.id === data.id) || typeof data.x !== "number" || typeof data.y !== "number") {
+      if (typeof data.id !== "number" || data.id % 2 !== index || thrownWeapons.some((thrown) => thrown.id === data.id) || typeof data.x !== "number" || typeof data.y !== "number") {
         return;
       }
 
@@ -3338,7 +3389,7 @@
         ? clamp(remoteToLocalTime(data.t), now - MULTIPLAYER_LAG_COMPENSATION_MAX, now)
         : now - oneWayEstimate();
       const viewLag = typeof data.view === "number" ? clamp(launchedAt - data.view, 0, MULTIPLAYER_LAG_COMPENSATION_MAX) : 0;
-      launchSword({ id: data.id, owner: index, x: data.x, y: data.y, facing: data.f < 0 ? -1 : 1, at: launchedAt, viewLag });
+      launchThrownWeapon({ id: data.id, owner: index, weapon: player.weapon, x: data.x, y: data.y, facing: data.f < 0 ? -1 : 1, at: launchedAt, viewLag });
       player.weapon = "fists";
       player.attackReadyAt = Math.max(player.attackReadyAt, launchedAt + THROW_RECOVERY);
       sendMultiplayerState(true);
@@ -3363,9 +3414,9 @@
       });
     }
 
-    function sendGuestThrow(sword) {
-      const launch = sword.segments[0];
-      sendGuestAction("throw", { id: sword.id, t: launch.at, x: launch.x, y: launch.y, f: launch.vx < 0 ? -1 : 1, r: multiplayer.round });
+    function sendGuestThrow(thrown) {
+      const launch = thrown.segments[0];
+      sendGuestAction("throw", { id: thrown.id, t: launch.at, x: launch.x, y: launch.y, f: launch.vx < 0 ? -1 : 1, r: multiplayer.round });
     }
 
     // Each player moves their own fighter on their own screen, so controls respond instantly.
@@ -3390,7 +3441,7 @@
       if (event.code === MULTIPLAYER_KEYS.jump) {
         startJump(playerIndex);
       } else if (event.code === MULTIPLAYER_KEYS.pickUp) {
-        // A guest asks only when its own screen shows a sword in reach.
+        // A guest asks only when its own screen shows a weapon in reach.
         if (tryPickUpWeapon(playerIndex, performance.now()) && !multiplayer.isHost) {
           sendGuestAction("pickup");
         }
@@ -3401,7 +3452,7 @@
       return true;
     }
 
-    // Online the mouse fights: the left button attacks and the right button throws the sword.
+    // Online the mouse fights: the left button attacks and the right button throws your weapon.
     function handleMultiplayerMouseDown(event) {
       const action = event.button === MULTIPLAYER_MOUSE_BUTTONS.attack ? "attack" : event.button === MULTIPLAYER_MOUSE_BUTTONS.throw ? "throw" : "";
       const targetElement = event.target instanceof Element ? event.target : null;
@@ -3426,10 +3477,10 @@
         return;
       }
 
-      const sword = throwSword(playerIndex);
+      const thrown = throwWeapon(playerIndex);
 
-      if (sword && !multiplayer.isHost) {
-        sendGuestThrow(sword);
+      if (thrown && !multiplayer.isHost) {
+        sendGuestThrow(thrown);
       }
     }
 
@@ -3497,35 +3548,36 @@
         lv: players.map((player) => player.lives),
         dd: players.map((player) => (player.isDead ? 1 : 0)),
         wp: players.map((player) => player.weapon),
-        ws: weaponPlatforms.map((weapon) => [weapon.id, round4(weapon.left), round4(weapon.y), Math.round(now - weapon.spawnedAt), weapon.takenAt ? Math.round(now - weapon.takenAt) : -1]),
-        ts: thrownSwords.map((sword) => serializeSword(sword, now)),
+        ws: weaponPlatforms.map((weapon) => [weapon.id, round4(weapon.left), round4(weapon.y), Math.round(now - weapon.spawnedAt), weapon.takenAt ? Math.round(now - weapon.takenAt) : -1, WEAPON_KINDS.indexOf(weapon.kind)]),
+        ts: thrownWeapons.map((thrown) => serializeThrownWeapon(thrown, now)),
         ui: [currentMap.id, roundLabel.textContent, winnerBanner.classList.contains("is-hidden") ? 0 : 1, winnerMessage.textContent]
       });
     }
 
-    // A thrown sword for the guest: its current segment and, while the throw is recent, its first
-    // one, so a guest that missed the throw itself can still show the sword leave the hand.
-    // Flight: [id, 0 harmful or 1 harmless, x, y, age, vx, vy, kind, first]
-    // Rest:   [id, 2, x, y, age, angle, support, offset, first]
-    const SWORD_SEGMENT_KINDS = ["throw", "hit", "wall", "drop"];
+    // A thrown weapon for the guest: which weapon, its current segment and, while the throw is
+    // recent, its first one, so a guest that missed the throw itself can still show it leave the hand.
+    // Flight: [id, weapon, 0 harmful or 1 harmless, x, y, age, vx, vy, cause, first]
+    // Rest:   [id, weapon, 2, x, y, age, angle, support, offset, first]
+    const THROW_SEGMENT_CAUSES = ["throw", "hit", "wall", "drop"];
 
-    function serializeSword(sword, now) {
+    function serializeThrownWeapon(thrown, now) {
       const round4 = (value) => Math.round(value * 10000) / 10000;
-      const launch = sword.segments[0];
-      const segment = currentSwordSegment(sword, now) || launch;
+      const launch = thrown.segments[0];
+      const segment = currentThrowSegment(thrown, now) || launch;
       const age = Math.round(now - segment.at);
+      const weapon = WEAPON_KINDS.indexOf(thrown.weapon);
       const first = segment !== launch && now - launch.at < 2000
         ? [round4(launch.x), round4(launch.y), Math.round(now - launch.at), round4(launch.vx), round4(launch.vy)]
         : 0;
 
       if (segment.resting) {
-        return [sword.id, 2, round4(segment.x), round4(segment.y), age, Math.round(segment.angle * 100) / 100, segment.support || "", round4(segment.offset), first];
+        return [thrown.id, weapon, 2, round4(segment.x), round4(segment.y), age, Math.round(segment.angle * 100) / 100, segment.support || "", round4(segment.offset), first];
       }
 
-      return [sword.id, segment.harmful ? 0 : 1, round4(segment.x), round4(segment.y), age, round4(segment.vx), round4(segment.vy), SWORD_SEGMENT_KINDS.indexOf(segment.kind), first];
+      return [thrown.id, weapon, segment.harmful ? 0 : 1, round4(segment.x), round4(segment.y), age, round4(segment.vx), round4(segment.vy), THROW_SEGMENT_CAUSES.indexOf(segment.cause), first];
     }
 
-    function sameSwordSegment(a, b) {
+    function sameThrowSegment(a, b) {
       if (Boolean(a.resting) !== Boolean(b.resting)) {
         return false;
       }
@@ -3537,11 +3589,11 @@
       return a.harmful === b.harmful && Math.abs(a.at - b.at) < 80 && Math.abs(a.x - b.x) < .03 && Math.abs(a.y - b.y) < .04;
     }
 
-    // Guest: line the thrown swords up with the host's. The host's word is final, but its updates
+    // Guest: line the thrown weapons up with the host's. The host's word is final, but its updates
     // trail this screen, which flies its own throws and predicts landings right away. So an update
     // only overrules this screen where it disagrees about a moment, or where the host is already
     // past a moment at which this screen predicted something the host never saw.
-    function syncThrownSwords(entries, sentAt, now) {
+    function syncThrownWeapons(entries, sentAt, now) {
       if (multiplayer.clockDelta === null || typeof sentAt !== "number") {
         return;
       }
@@ -3550,21 +3602,24 @@
       const listed = new Set();
 
       entries.forEach((entry) => {
-        const [id, phase, x, y, age, , , , launch] = entry;
+        const [id, weaponIndex, phase, x, y, age, a, b, c, launch] = entry;
+        const weapon = WEAPON_KINDS[weaponIndex] || "sword";
         const segment = phase === 2
-          ? { at: hostNow - age, resting: true, x, y, angle: entry[5], support: entry[6] || null, offset: entry[7] }
-          : { at: hostNow - age, x, y, vx: entry[5], vy: entry[6], harmful: phase === 0, kind: SWORD_SEGMENT_KINDS[entry[7]] || "throw" };
-        let sword = thrownSwords.find((candidate) => candidate.id === id);
+          ? { at: hostNow - age, resting: true, x, y, angle: a, support: b || null, offset: c }
+          : { at: hostNow - age, x, y, vx: a, vy: b, harmful: phase === 0, cause: THROW_SEGMENT_CAUSES[c] || "throw" };
+        let thrown = thrownWeapons.find((candidate) => candidate.id === id);
         listed.add(id);
 
-        if (!sword) {
-          const segments = launch ? [{ at: hostNow - launch[2], x: launch[0], y: launch[1], vx: launch[3], vy: launch[4], harmful: true, kind: "throw" }, segment] : [segment];
-          thrownSwords.push({ id, owner: id % 2, segments, simAt: segment.at, createdAt: now, acked: true, predictHits: false, fallen: false, viewLag: 0, revealAt: 0, revealLag: 0, shownSegment: null });
+        if (!thrown) {
+          const segments = launch ? [{ at: hostNow - launch[2], x: launch[0], y: launch[1], vx: launch[3], vy: launch[4], harmful: true, cause: "throw" }, segment] : [segment];
+          thrownWeapons.push({ id, owner: id % 2, weapon, segments, simAt: segment.at, createdAt: now, acked: true, predictHits: false, fallen: false, viewLag: 0, revealAt: 0, revealLag: 0, shownSegment: null });
           return;
         }
 
-        sword.acked = true;
-        const match = sword.segments.find((candidate) => sameSwordSegment(candidate, segment));
+        // The host's record of which weapon was thrown wins over this screen's.
+        thrown.weapon = weapon;
+        thrown.acked = true;
+        const match = thrown.segments.find((candidate) => sameThrowSegment(candidate, segment));
 
         if (match) {
           // A rest takes the host's exact spot.
@@ -3573,34 +3628,34 @@
             return;
           }
 
-          const later = sword.segments.find((candidate) => candidate.at > match.at);
-          const predictedAt = Math.min(later ? later.at : Infinity, sword.fallen ? sword.fallenAt : Infinity);
+          const later = thrown.segments.find((candidate) => candidate.at > match.at);
+          const predictedAt = Math.min(later ? later.at : Infinity, thrown.fallen ? thrown.fallenAt : Infinity);
 
-          if (predictedAt < hostNow - THROWN_SWORD_SYNC_SLACK) {
-            sword.segments = sword.segments.filter((candidate) => candidate.at <= match.at);
-            sword.fallen = false;
-            sword.predictHits = false;
-            sword.simAt = hostNow;
+          if (predictedAt < hostNow - THROWN_WEAPON_SYNC_SLACK) {
+            thrown.segments = thrown.segments.filter((candidate) => candidate.at <= match.at);
+            thrown.fallen = false;
+            thrown.predictHits = false;
+            thrown.simAt = hostNow;
           }
 
           return;
         }
 
         // A real disagreement: take the host's version from that moment on and fly on from there.
-        sword.segments = sword.segments.filter((candidate) => candidate.at < segment.at);
-        sword.segments.push(segment);
-        sword.fallen = false;
-        sword.predictHits = false;
-        sword.simAt = segment.at;
+        thrown.segments = thrown.segments.filter((candidate) => candidate.at < segment.at);
+        thrown.segments.push(segment);
+        thrown.fallen = false;
+        thrown.predictHits = false;
+        thrown.simAt = segment.at;
       });
 
-      // Swords the host no longer lists were picked up or fell into the void. One this screen
+      // Weapons the host no longer lists were picked up or fell into the void. One this screen
       // threw that the host never listed was turned down (or lost on the way), so it goes too.
-      for (let index = thrownSwords.length - 1; index >= 0; index -= 1) {
-        const sword = thrownSwords[index];
+      for (let index = thrownWeapons.length - 1; index >= 0; index -= 1) {
+        const thrown = thrownWeapons[index];
 
-        if (!listed.has(sword.id) && (sword.acked || now - sword.createdAt > THROW_ACK_TIMEOUT)) {
-          thrownSwords.splice(index, 1);
+        if (!listed.has(thrown.id) && (thrown.acked || now - thrown.createdAt > THROW_ACK_TIMEOUT)) {
+          thrownWeapons.splice(index, 1);
         }
       }
     }
@@ -3671,21 +3726,21 @@
       }
 
       weaponPlatforms.length = 0;
-      (data.ws || []).forEach(([id, left, y, age, takenAge]) => {
-        weaponPlatforms.push({ id, left, y, spawnedAt: now - age, takenAt: takenAge >= 0 ? now - takenAge : 0 });
+      (data.ws || []).forEach(([id, left, y, age, takenAge, kind]) => {
+        weaponPlatforms.push({ id, kind: WEAPON_KINDS[kind] || "sword", left, y, spawnedAt: now - age, takenAt: takenAge >= 0 ? now - takenAge : 0 });
       });
-      syncThrownSwords(data.ts || [], data.t, now);
+      syncThrownWeapons(data.ts || [], data.t, now);
 
       // Health, lives, deaths, and weapons belong to the host. Only touch the page when they change.
       players.forEach((player, index) => {
         const hp = data.hp?.[index] ?? player.hp;
         const lives = data.lv?.[index] ?? player.lives;
         const dead = Boolean(data.dd?.[index]);
-        // Until the host has seen this screen's throw, its updates still show the sword in hand.
-        const throwPending = thrownSwords.some((sword) => sword.owner === index && !sword.acked);
+        // Until the host has seen this screen's throw, its updates still show the weapon in hand.
+        const throwPending = thrownWeapons.some((thrown) => thrown.owner === index && !thrown.acked);
         const weapon = throwPending ? player.weapon : data.wp?.[index] || "fists";
 
-        if (weapon === "sword" && player.weapon !== "sword") {
+        if (weapon !== "fists" && weapon !== player.weapon) {
           playPickupSound();
         }
 
@@ -3857,15 +3912,18 @@
       player.isDashing = Boolean((multiplayer.isHost ? newest : before).d);
 
       // The host's swings reach the guest with its motion; the host runs the guest's swings itself.
+      // A swing plays from the newest update rather than the delayed one: swinging doesn't move
+      // the fighter, and starting it as soon as it's heard of lines the strike up with the damage,
+      // which comes on the host's clock. That matters most for the warhammer's long wind-up.
       if (!multiplayer.isHost) {
-        const attacking = Boolean(before.k);
+        const attacking = Boolean(newest.k);
 
         if (attacking && !player.isAttacking) {
-          playSwingSound(before.q);
+          playSwingSound(newest.q);
         }
 
         player.isAttacking = attacking;
-        player.attackWeapon = before.q || player.weapon;
+        player.attackWeapon = newest.q || player.weapon;
       }
     }
 
@@ -4103,14 +4161,14 @@
       syncPlatformClock();
       const clock = platformClock(now);
 
-      // Menus and round breaks only render; online, the opponent keeps easing into place. A sword
+      // Menus and round breaks only render; online, the opponent keeps easing into place. A weapon
       // already in the air still finishes its flight, but can't hurt anyone.
       if (uiBlocksGameInput()) {
         if (online) {
           updateRemoteFighter(now, mapPlatformRects(clock));
         }
 
-        updateThrownSwords(now, false);
+        updateThrownWeapons(now, false);
 
         if (online) {
           sendMultiplayerState();
@@ -4165,7 +4223,7 @@
         }
       });
 
-      updateThrownSwords(now, true);
+      updateThrownWeapons(now, true);
 
       if (online && multiplayer.isHost) {
         recordHostHistory(now);
@@ -4246,11 +4304,18 @@
 
     // Pixel-art fighters. Poses are skeletons (joint positions in sprite pixels) that are
     // drawn with outlined pixel strokes, so every animation frame stays crisp and on-model.
-    const SPRITE_W = 84;
-    const SPRITE_H = 60;
-    const SPRITE_ORIGIN_X = 34;
-    const SPRITE_ORIGIN_Y = 56;
+    // The sprite leaves room around the fighter for a spear's full length and a raised warhammer.
+    const SPRITE_W = 96;
+    const SPRITE_H = 72;
+    const SPRITE_ORIGIN_X = 40;
+    const SPRITE_ORIGIN_Y = 66;
     const SWORD_LENGTH = 21;
+    // A spear is held a little behind its middle: SPEAR_BUTT pixels of shaft behind the hand and
+    // SPEAR_REACH ahead of it to the point. A warhammer's haft runs HAMMER_HAFT pixels past the
+    // hand to its head.
+    const SPEAR_REACH = 30;
+    const SPEAR_BUTT = 12;
+    const HAMMER_HAFT = 13;
 
     const FIGHTER_PALETTES = [
       {
@@ -4310,7 +4375,7 @@
         { head: [3, -35], chest: [4, -23], waist: [0, -18], front: [[1, -16], [8, -11], [11, -3]], back: [[-1, -16], [-6, -9], [-12, -5]],
           armF: [[4, -25], [1, -20], [-3, -17]], armB: [[2, -25], [-2, -21], [-6, -19]], sword: 165, scarf: 3 }
       ],
-      // The sword has just left the hand: a lunge with the throwing arm flung out, then the follow-through.
+      // The weapon has just left the hand: a lunge with the throwing arm flung out, then the follow-through.
       throw: [
         { head: [3, -39], chest: [5, -26], waist: [2, -20], front: [[4, -17], [11, -10], [14, -1]], back: [[1, -17], [-4, -10], [-10, -1]],
           armF: [[7, -28], [13, -30], [19, -32]], armB: [[3, -28], [-2, -25], [-7, -22]], sword: 0, scarf: 2 },
@@ -4352,6 +4417,38 @@
       { head: [-1, -41], chest: [1, -28], waist: [0, -22], front: [[2, -19], [7, -10], [9, -1]], back: [[-1, -19], [-5, -10], [-10, -1]],
         armF: [[3, -30], [8, -27], [12, -29]], armB: [[-1, -30], [3, -25], [7, -33]], scarf: 1 }
     ];
+
+    // A spear is drawn back in both hands, driven out in a deep lunge, then pulled back.
+    const SPEAR_ATTACK_POSES = [
+      { head: [-6, -40], chest: [-3, -27], waist: [-2, -21], front: [[0, -18], [4, -10], [6, -1]], back: [[-3, -18], [-8, -10], [-11, -1]],
+        armF: [[-1, -29], [3, -25], [7, -26]], armB: [[-5, -29], [-1, -25], [1, -26]], sword: 0, scarf: 0 },
+      { head: [5, -36], chest: [7, -24], waist: [4, -18], front: [[6, -15], [14, -9], [18, -1]], back: [[3, -15], [-3, -8], [-10, -1]],
+        armF: [[9, -26], [16, -26], [23, -26]], armB: [[5, -26], [10, -26], [15, -26]], sword: 0, scarf: 2 },
+      { head: [1, -39], chest: [3, -26], waist: [2, -20], front: [[3, -17], [10, -10], [12, -1]], back: [[0, -17], [-4, -10], [-9, -1]],
+        armF: [[5, -28], [11, -27], [16, -27]], armB: [[1, -28], [6, -27], [10, -27]], sword: 0, scarf: 1 }
+    ];
+
+    // A warhammer is raised overhead in both hands, brought down in front with the whole body
+    // behind it, then hauled back up. `hammer` is the haft's angle in each frame.
+    const HAMMER_ATTACK_POSES = [
+      { head: [-5, -40], chest: [-2, -28], waist: [-1, -22], front: [[0, -19], [5, -10], [7, -1]], back: [[-3, -19], [-7, -10], [-11, -1]],
+        armF: [[0, -30], [-1, -37], [-3, -43]], armB: [[-3, -30], [-4, -37], [-5, -42]], hammer: -115, scarf: 0 },
+      { head: [5, -35], chest: [6, -23], waist: [3, -17], front: [[5, -14], [12, -8], [16, -1]], back: [[2, -14], [-4, -8], [-10, -1]],
+        armF: [[8, -25], [14, -22], [19, -19]], armB: [[4, -25], [10, -22], [15, -20]], hammer: 42, scarf: 2 },
+      { head: [2, -38], chest: [3, -26], waist: [2, -20], front: [[3, -17], [9, -9], [12, -1]], back: [[0, -17], [-4, -9], [-9, -1]],
+        armF: [[5, -27], [11, -24], [15, -21]], armB: [[1, -27], [7, -24], [11, -22]], hammer: 60, scarf: 1 }
+    ];
+
+    const ATTACK_POSES = { fists: FIST_ATTACK_POSES, sword: FIGHTER_POSES.attack, spear: SPEAR_ATTACK_POSES, warhammer: HAMMER_ATTACK_POSES };
+    // A warhammer is carried head up, and a kneeling fighter rests a spear or a hammer on the
+    // ground rather than through it. Anything not listed here points the way each pose's `sword`
+    // angle says.
+    const HOLD_ANGLES = {
+      spear: { dead: 25 },
+      warhammer: { idle: -62, walk: -62, rise: -80, fall: -40, hit: -100, dead: 45 }
+    };
+    // Outside of a swing, a spear or a warhammer is held in both hands.
+    const TWO_HANDED_POSES = new Set(["idle", "walk", "rise", "fall"]);
 
     function hexToPixel(hex) {
       const value = parseInt(hex.slice(1), 16);
@@ -4492,6 +4589,79 @@
       return { tip };
     }
 
+    const WOOD_COLORS = { mid: "#a26b38", dark: "#6b4421" };
+    const STEEL_SHADE = "#6f7f92";
+
+    // Points `along` the weapon from the hand and `across` it, for drawing at any angle.
+    function weaponFrame(hand, angle) {
+      const radians = angle * Math.PI / 180;
+      const dir = [Math.cos(radians), Math.sin(radians)];
+      const side = [-dir[1], dir[0]];
+      return (along, across = 0) => [
+        Math.round(hand[0] + dir[0] * along + side[0] * across),
+        Math.round(hand[1] + dir[1] * along + side[1] * across)
+      ];
+    }
+
+    function strokeLine(from, to, visit) {
+      walkPixelLine(from[0], from[1], to[0], to[1], visit);
+    }
+
+    // A spear: a long wooden shaft held a little behind its middle, with a steel point that is
+    // wide at its base and tapers to the tip.
+    function drawSpear(buffer, palette, hand, angle) {
+      const at = weaponFrame(hand, angle);
+      const outline = hexToPixel(palette.outline);
+      const steel = hexToPixel(BLADE_COLORS.mid);
+      const butt = at(-SPEAR_BUTT);
+      const base = at(SPEAR_REACH - 7);
+      const tip = at(SPEAR_REACH);
+      const broad = (x, y) => Math.hypot(x - base[0], y - base[1]) < 4.5;
+      strokeLine(butt, base, (x, y) => stampSquare(buffer, x, y, 3, outline));
+      strokeLine(base, tip, (x, y) => stampSquare(buffer, x, y, broad(x, y) ? 5 : 3, outline));
+      strokeLine(butt, base, (x, y) => plotPixel(buffer, x, y, hexToPixel(WOOD_COLORS.mid)));
+      strokeLine(base, tip, (x, y) => (broad(x, y) ? stampSquare(buffer, x, y, 3, steel) : plotPixel(buffer, x, y, steel)));
+      strokeLine(at(SPEAR_REACH - 6), at(SPEAR_REACH - 1), (x, y) => plotPixel(buffer, x, y, hexToPixel(BLADE_COLORS.light)));
+      // A binding where the point meets the shaft, and a dark butt cap.
+      const binding = at(SPEAR_REACH - 8);
+      plotPixel(buffer, binding[0], binding[1], hexToPixel(palette.guard));
+      plotPixel(buffer, butt[0], butt[1], hexToPixel(WOOD_COLORS.dark));
+      return { tip };
+    }
+
+    // A warhammer: a short wooden haft with a heavy steel head across its end.
+    function drawWarhammer(buffer, palette, hand, angle) {
+      const at = weaponFrame(hand, angle);
+      const outline = hexToPixel(palette.outline);
+      const end = at(-3);
+      const top = at(HAMMER_HAFT);
+      const faces = [at(HAMMER_HAFT + 2, -5), at(HAMMER_HAFT + 2, 5)];
+      strokeLine(end, top, (x, y) => stampSquare(buffer, x, y, 3, outline));
+      strokeLine(faces[0], faces[1], (x, y) => stampSquare(buffer, x, y, 7, outline));
+      strokeLine(end, top, (x, y) => plotPixel(buffer, x, y, hexToPixel(WOOD_COLORS.mid)));
+      strokeLine(faces[0], faces[1], (x, y) => stampSquare(buffer, x, y, 5, hexToPixel(STEEL_SHADE)));
+      strokeLine(at(HAMMER_HAFT + 1, -4), at(HAMMER_HAFT + 1, 4), (x, y) => stampSquare(buffer, x, y, 3, hexToPixel(BLADE_COLORS.mid)));
+      strokeLine(at(HAMMER_HAFT + 1, -4), at(HAMMER_HAFT + 1, -1), (x, y) => plotPixel(buffer, x, y, hexToPixel(BLADE_COLORS.light)));
+      // A leather wrap just below the hand.
+      const grip = at(-1);
+      plotPixel(buffer, grip[0], grip[1], hexToPixel(palette.guard));
+      return { tip: at(HAMMER_HAFT + 2) };
+    }
+
+    // Draws the weapon a fighter holds at the hand, and returns its tip (the point, or a hammer's
+    // head) for effects.
+    function drawWeapon(buffer, palette, weapon, hand, angle, swordLength = SWORD_LENGTH) {
+      if (weapon === "spear") {
+        return drawSpear(buffer, palette, hand, angle);
+      }
+
+      if (weapon === "warhammer") {
+        return drawWarhammer(buffer, palette, hand, angle);
+      }
+
+      return drawSword(buffer, palette, hand, angle, swordLength);
+    }
+
     function drawTorso(buffer, palette, chest, waist) {
       const outline = hexToPixel(palette.outline);
       const tunic = hexToPixel(palette.tunic);
@@ -4547,7 +4717,10 @@
       stampSquare(buffer, handX, handY, 2, hexToPixel(palette.glove));
     }
 
-    function drawLyingFighter(buffer, palette, armed) {
+    // A fallen fighter, with their weapon dropped beside them.
+    const LYING_WEAPON_ANGLES = { sword: -4, spear: -4, warhammer: -20 };
+
+    function drawLyingFighter(buffer, palette, weapon) {
       const ground = SPRITE_ORIGIN_Y - 3;
       const outline = hexToPixel(palette.outline);
       drawStroke(buffer, [toSprite([-6, -3]), toSprite([3, -3])], 5, [hexToPixel(palette.tunic)], outline);
@@ -4556,18 +4729,19 @@
       drawLeg(buffer, palette, [toSprite([4, -2]), toSprite([11, -2]), toSprite([17, -2])], false);
       drawHead(buffer, palette, [SPRITE_ORIGIN_X - 15, ground - 6], true);
 
-      if (armed) {
-        drawSword(buffer, palette, toSprite([-2, 0]), -4, SWORD_LENGTH - 4);
+      if (weapon !== "fists") {
+        drawWeapon(buffer, palette, weapon, toSprite([-2, 0]), LYING_WEAPON_ANGLES[weapon], SWORD_LENGTH - 4);
       }
 
       drawArm(buffer, palette, [toSprite([-4, -4]), toSprite([-1, -1]), toSprite([3, 0])], false);
     }
 
-    // Returns the sprite plus the tip of its weapon (sword point or leading fist) for effects.
-    function renderFighterSprite(paletteIndex, poseName, frame, scarfPhase, armed) {
+    // Returns the sprite plus the tip of its weapon (point, hammer head, or leading fist) for effects.
+    function renderFighterSprite(paletteIndex, poseName, frame, scarfPhase, weapon) {
       const palette = FIGHTER_PALETTES[paletteIndex];
       const buffer = createPixelBuffer(SPRITE_W, SPRITE_H);
-      const poses = !armed && poseName === "attack" ? FIST_ATTACK_POSES : FIGHTER_POSES[poseName];
+      const armed = weapon !== "fists";
+      const poses = poseName === "attack" ? ATTACK_POSES[weapon] : FIGHTER_POSES[poseName];
       let pose = poses[frame % poses.length];
 
       if (!armed && (poseName === "idle" || poseName === "walk")) {
@@ -4575,22 +4749,32 @@
       }
 
       if (pose.lying) {
-        drawLyingFighter(buffer, palette, armed);
+        drawLyingFighter(buffer, palette, weapon);
         return { buffer, tip: null };
       }
 
       const p = (point) => toSprite(point);
+      const hand = p(pose.armF[2]);
+      const angle = pose.hammer ?? HOLD_ANGLES[weapon]?.[poseName] ?? pose.sword;
+      let backArm = pose.armB.map(p);
+
+      // Two-handed: the back hand takes the haft a little below the front one.
+      if ((weapon === "spear" || weapon === "warhammer") && TWO_HANDED_POSES.has(poseName)) {
+        const [shoulder] = backArm;
+        const grip = weaponFrame(hand, angle)(-7);
+        backArm = [shoulder, [Math.round((shoulder[0] + grip[0]) / 2), Math.round((shoulder[1] + grip[1]) / 2) + 3], grip];
+      }
+
       const neck = p([pose.chest[0] - 2, pose.chest[1] - 3]);
       const scarf = scarfJoints(neck, pose.scarf, scarfPhase);
       drawStroke(buffer, scarf, 2, [hexToPixel(palette.scarf), hexToPixel(palette.scarfShade), hexToPixel(palette.scarf)], hexToPixel(palette.outline));
-      drawArm(buffer, palette, pose.armB.map(p), true, !armed);
+      drawArm(buffer, palette, backArm, true, !armed);
       drawLeg(buffer, palette, pose.back.map(p), true);
       drawLeg(buffer, palette, pose.front.map(p), false);
       drawTorso(buffer, palette, p(pose.chest), p(pose.waist));
       drawStroke(buffer, [neck, [neck[0] + 4, neck[1]]], 2, [hexToPixel(palette.scarf)], hexToPixel(palette.outline));
       drawHead(buffer, palette, p(pose.head));
-      const hand = p(pose.armF[2]);
-      const tip = armed ? drawSword(buffer, palette, hand, pose.sword, SWORD_LENGTH).tip : [hand[0] + 2, hand[1]];
+      const tip = armed ? drawWeapon(buffer, palette, weapon, hand, angle).tip : [hand[0] + 2, hand[1]];
       drawArm(buffer, palette, pose.armF.map(p), false, !armed);
       return { buffer, tip };
     }
@@ -4608,8 +4792,8 @@
       sprites: new Map(),
       particles: [],
       afterimages: [],
-      pickupSword: null,
-      looseSwords: new Map(),
+      floatingWeapons: new Map(),
+      looseWeapons: new Map(),
       seenWeapons: new Set(),
       shake: 0,
       flash: 0,
@@ -4627,6 +4811,7 @@
       weapon: "fists",
       attackStart: -Infinity,
       throwStart: -Infinity,
+      slammedAt: -Infinity,
       hitStart: -Infinity,
       deadStart: -Infinity,
       lastAfterimageAt: 0
@@ -5498,12 +5683,20 @@
     };
 
     // Fighters on the canvas: pose selection, shadows, trails, and the attack streak.
-    function fighterSprite(index, pose, frame, scarfPhase, armed, variant = "") {
-      const key = `${index}|${pose}|${frame}|${scarfPhase}|${armed ? "sword" : "fists"}|${variant}`;
+    // Sprites are drawn once per pose, frame, and weapon, then reused. A long session can visit
+    // a great many of them, so a full cache is simply emptied and refilled as they come up again.
+    const SPRITE_CACHE_LIMIT = 1200;
+
+    function fighterSprite(index, pose, frame, scarfPhase, weapon, variant = "") {
+      const key = `${index}|${pose}|${frame}|${scarfPhase}|${weapon}|${variant}`;
       let sprite = scene.sprites.get(key);
 
       if (!sprite) {
-        const { buffer, tip } = renderFighterSprite(index, pose, frame, scarfPhase, armed);
+        if (scene.sprites.size >= SPRITE_CACHE_LIMIT) {
+          scene.sprites.clear();
+        }
+
+        const { buffer, tip } = renderFighterSprite(index, pose, frame, scarfPhase, weapon);
 
         if (variant) {
           const color = variant === "flash" ? hexToPixel("#ffffff") : hexToPixel(FIGHTER_PALETTES[index].ghost);
@@ -5533,14 +5726,17 @@
       ctx.restore();
     }
 
-    // A swing keeps the weapon it started with, even if a sword is grabbed mid-punch. A thrown
-    // sword stays in the hand until this screen shows the throw (see thrownSwordViews).
-    function fighterIsArmed(player, index) {
-      if (thrownSwords.some((sword) => sword.owner === index && !sword.revealAt && !sword.fallen)) {
-        return true;
+    // The weapon a fighter is drawn holding. A swing keeps the weapon it started with, even if one
+    // is grabbed mid-punch, and a thrown weapon stays in the hand until this screen shows the throw
+    // (see thrownWeaponViews).
+    function fighterWeapon(player, index) {
+      const pending = thrownWeapons.find((thrown) => thrown.owner === index && !thrown.revealAt && !thrown.fallen);
+
+      if (pending) {
+        return pending.weapon;
       }
 
-      return (player.isAttacking ? player.attackWeapon : player.weapon) === "sword";
+      return player.isAttacking ? player.attackWeapon : player.weapon;
     }
 
     const THROW_POSE_TIME = 260;
@@ -5630,7 +5826,7 @@
           spawnDust(point.x - player.facing * 3, point.y - 1, art.dust, -player.facing);
         }
 
-        // The size of the hit sets the burst: a punch, a sword swing, or a thrown sword.
+        // The size of the hit sets the burst: a punch, a blade, or a warhammer blow or a throw.
         if (player.hp < fx.hp) {
           const attacker = players[1 - index];
           const away = player.x >= attacker.x ? 1 : -1;
@@ -5665,7 +5861,7 @@
           }
         }
 
-        if (player.weapon === "sword" && fx.weapon !== "sword") {
+        if (player.weapon !== "fists" && player.weapon !== fx.weapon) {
           spawnSparkle(point.x, point.y - 22, 18);
         }
       }
@@ -5703,7 +5899,7 @@
       ctx.fillRect(point.x - half + 2, support.y + 1, Math.max(1, half * 2 - 3), 1);
     }
 
-    // A streak from the sword point or fist out to the attack's real reach, so the hit range is visible.
+    // A streak from the weapon's point or fist out to the attack's real reach, so the hit range is visible.
     function drawAttackStreak(ctx, player, point, sprite, facing, elapsed, frame, scale) {
       if (!sprite.tip) {
         return;
@@ -5736,24 +5932,40 @@
       ctx.globalAlpha = 1;
     }
 
-    function drawFighter(ctx, player, index, point, now, frame, scale) {
+    function drawFighter(ctx, player, index, point, now, frame, scale, art) {
       const fx = fighterFx[index];
       const [pose, poseFrame] = fighterPose(player, fx, now);
       const scarfPhase = Math.floor(now / 130) % 4;
       const facing = player.facing < 0 ? -1 : 1;
-      const armed = fighterIsArmed(player, index);
-      const sprite = fighterSprite(index, pose, poseFrame, scarfPhase, armed, now - fx.hitStart < 70 ? "flash" : "");
+      const weapon = fighterWeapon(player, index);
+      const sprite = fighterSprite(index, pose, poseFrame, scarfPhase, weapon, now - fx.hitStart < 70 ? "flash" : "");
 
       if (player.isDashing && now - fx.lastAfterimageAt > 28) {
         fx.lastAfterimageAt = now;
-        scene.afterimages.push({ canvas: fighterSprite(index, pose, poseFrame, scarfPhase, armed, "ghost").canvas, x: point.x, y: point.y, facing, life: .2, maxLife: .2 });
+        scene.afterimages.push({ canvas: fighterSprite(index, pose, poseFrame, scarfPhase, weapon, "ghost").canvas, x: point.x, y: point.y, facing, life: .2, maxLife: .2 });
       }
 
       drawSpriteAt(ctx, sprite.canvas, point.x, point.y, facing);
 
-      if (pose === "attack" && poseFrame === 1) {
-        drawAttackStreak(ctx, player, point, sprite, facing, now - fx.attackStart, frame, scale);
+      if (pose !== "attack" || poseFrame !== 1) {
+        return;
       }
+
+      // A warhammer slams into the ground in a burst of dust, hit or miss. Other weapons streak
+      // out to their reach.
+      if (weapon === "warhammer") {
+        if (fx.slammedAt !== fx.attackStart && sprite.tip) {
+          const headX = point.x + facing * (sprite.tip[0] - SPRITE_ORIGIN_X);
+          fx.slammedAt = fx.attackStart;
+          spawnDust(headX, point.y - 1, art.dust, 0);
+          spawnParticles({ x: headX, y: point.y - 2, count: 6, colors: ["#ffffff", "#d9e1ea", "#ffd88a"], speed: [30, 90], angle: -Math.PI / 2, spread: 2.4, gravity: 260, life: [.12, .3] });
+          scene.shake = Math.max(scene.shake, 2);
+        }
+
+        return;
+      }
+
+      drawAttackStreak(ctx, player, point, sprite, facing, now - fx.attackStart, frame, scale);
     }
 
     function drawFighters(ctx, now, frame, scale, platforms, art) {
@@ -5768,21 +5980,32 @@
       // The attacking fighter is drawn last so the blade stays in front of the opponent.
       [0, 1]
         .sort((a, b) => Number(players[a].isAttacking) - Number(players[b].isAttacking))
-        .forEach((index) => drawFighter(ctx, players[index], index, points[index], now, frame, scale));
+        .forEach((index) => drawFighter(ctx, players[index], index, points[index], now, frame, scale, art));
     }
 
-    // Weapon platforms: a rune-carved pedestal with a floating sword. A beam of light marks a new
-    // one, and it blinks before crumbling once its sword has been taken.
-    function weaponSwordSprite() {
-      if (!scene.pickupSword) {
-        const buffer = createPixelBuffer(9, 30);
-        drawSword(buffer, { outline: "#120c16", guard: "#ffcf5a" }, [4, 4], 90, 23);
-        const layer = createLayer(9, 30);
+    // Weapon platforms: a rune-carved pedestal with a floating weapon. A beam of light marks a new
+    // one, and it blinks before crumbling once its weapon has been taken. The sword and the
+    // warhammer float point (or head) down; the spear floats level, as it is too long to stand.
+    const FLOATING_WEAPON_LAYOUTS = {
+      sword: { width: 9, height: 30, hand: [4, 4], angle: 90 },
+      spear: { width: 47, height: 9, hand: [15, 4], angle: 0 },
+      warhammer: { width: 17, height: 26, hand: [8, 5], angle: 90 }
+    };
+
+    function floatingWeaponSprite(kind) {
+      let sprite = scene.floatingWeapons.get(kind);
+
+      if (!sprite) {
+        const { width, height, hand, angle } = FLOATING_WEAPON_LAYOUTS[kind];
+        const buffer = createPixelBuffer(width, height);
+        drawWeapon(buffer, { outline: "#120c16", guard: "#ffcf5a" }, kind, hand, angle, 23);
+        const layer = createLayer(width, height);
         layer.ctx.putImageData(buffer.image, 0, 0);
-        scene.pickupSword = layer.canvas;
+        sprite = layer.canvas;
+        scene.floatingWeapons.set(kind, sprite);
       }
 
-      return scene.pickupSword;
+      return sprite;
     }
 
     function drawWeaponPlatforms(ctx, platforms, now, t) {
@@ -5830,90 +6053,105 @@
         }
 
         if (!weapon.takenAt) {
-          const sword = weaponSwordSprite();
+          const sprite = floatingWeaponSprite(weapon.kind);
           const bob = Math.round(Math.sin(t * 3 + weapon.id) * 1.5);
-          const swordTop = y - sword.height - 3 + bob;
-          ditherDisc(ctx, center, swordTop + Math.round(sword.height / 2), 9, "#ffd76a", .16 + Math.sin(t * 4) * .06);
-          ctx.drawImage(sword, center - 4, swordTop);
+          const top = y - sprite.height - 3 + bob;
+          const left = center - Math.floor(sprite.width / 2);
+          ditherDisc(ctx, center, top + Math.round(sprite.height / 2), Math.max(9, Math.round(sprite.width / 3)), "#ffd76a", .16 + Math.sin(t * 4) * .06);
+          ctx.drawImage(sprite, left, top);
 
           if (Math.floor(t * 8 + weapon.id) % 6 === 0) {
-            fillPixels(ctx, center - 6 + ((weapon.id * 5 + Math.floor(t * 8)) % 13), swordTop + ((Math.floor(t * 8) * 7) % sword.height), 1, 1, "#ffffff");
+            fillPixels(ctx, left + ((weapon.id * 5 + Math.floor(t * 8)) % sprite.width), top + ((Math.floor(t * 8) * 7) % sprite.height), 1, 1, "#ffffff");
           }
         }
       });
     }
 
-    // Loose swords (flying, or stuck where they landed) are drawn at any of 32 angles around the
-    // middle of a 33-pixel sprite. drawSword runs from the pommel, 2 pixels behind the hand, to the
-    // point, so the middle of the sword sits (SWORD_LENGTH - 2) / 2 ahead of the hand.
-    const LOOSE_SWORD_MIDDLE = (SWORD_LENGTH - 2) / 2;
+    // Loose weapons (flying, or stuck where they landed) are drawn at any of 32 angles around their
+    // middle, in a square sprite `size` pixels across. `middle` is how far the middle of the drawn
+    // weapon sits ahead of the hand: a sword runs from its pommel, 2 pixels behind the hand, to its
+    // point; a spear from its butt to its point; a warhammer from the end of its haft to the far
+    // face of its head.
+    const LOOSE_WEAPON_SHAPES = {
+      sword: { size: 33, middle: (SWORD_LENGTH - 2) / 2 },
+      spear: { size: 49, middle: (SPEAR_REACH - SPEAR_BUTT) / 2 },
+      warhammer: { size: 35, middle: (HAMMER_HAFT + 5 - 3) / 2 }
+    };
 
-    function looseSwordSprite(owner, angle) {
+    function looseWeaponSprite(weapon, owner, angle) {
       const step = ((Math.round(angle / (Math.PI * 2) * 32) % 32) + 32) % 32;
-      const key = `${owner}|${step}`;
-      let sprite = scene.looseSwords.get(key);
+      const key = `${weapon}|${owner}|${step}`;
+      let sprite = scene.looseWeapons.get(key);
 
       if (!sprite) {
+        const { size, middle } = LOOSE_WEAPON_SHAPES[weapon];
+        const center = (size - 1) / 2;
         const radians = step / 32 * Math.PI * 2;
-        const buffer = createPixelBuffer(33, 33);
-        const hand = [Math.round(16 - Math.cos(radians) * LOOSE_SWORD_MIDDLE), Math.round(16 - Math.sin(radians) * LOOSE_SWORD_MIDDLE)];
-        drawSword(buffer, FIGHTER_PALETTES[owner], hand, step * 360 / 32, SWORD_LENGTH);
-        const layer = createLayer(33, 33);
+        const buffer = createPixelBuffer(size, size);
+        const hand = [Math.round(center - Math.cos(radians) * middle), Math.round(center - Math.sin(radians) * middle)];
+        drawWeapon(buffer, FIGHTER_PALETTES[owner], weapon, hand, step * 360 / 32);
+        const layer = createLayer(size, size);
         layer.ctx.putImageData(buffer.image, 0, 0);
         sprite = layer.canvas;
-        scene.looseSwords.set(key, sprite);
+        scene.looseWeapons.set(key, sprite);
       }
 
       return sprite;
     }
 
-    // The moment of a thrown sword's path this screen shows. A player's own throws show as they
-    // happen. The opponent's start on the same delay as the opponent's fighter, so the sword
+    function drawLooseWeapon(ctx, thrown, angle, x, y) {
+      const sprite = looseWeaponSprite(thrown.weapon, thrown.owner, angle);
+      const half = (sprite.width - 1) / 2;
+      ctx.drawImage(sprite, Math.round(x - half), Math.round(y - half));
+    }
+
+    // The moment of a thrown weapon's path this screen shows. A player's own throws show as they
+    // happen. The opponent's start on the same delay as the opponent's fighter, so the weapon
     // leaves their hand as they throw on this screen, then catch up with the present over a
     // moment, so a strike shows when it actually lands. (A guest stays one trip behind the host,
     // as fresh as its news of a strike can be.)
-    function swordDisplayTime(sword, now) {
-      if (!multiplayerMatchActive() || sword.owner === multiplayer.localPlayerIndex) {
+    function thrownWeaponDisplayTime(thrown, now) {
+      if (!multiplayerMatchActive() || thrown.owner === multiplayer.localPlayerIndex) {
         return { time: now, lag: 0 };
       }
 
       const base = multiplayer.isHost ? 0 : oneWayEstimate();
       const fighterLag = multiplayer.interpDelay + multiplayer.stallBuffer + (multiplayer.isHost ? oneWayEstimate() : 0);
 
-      if (!sword.revealAt) {
+      if (!thrown.revealAt) {
         return { time: now - base - fighterLag, lag: fighterLag };
       }
 
-      return { time: now - base - sword.revealLag * Math.max(0, 1 - (now - sword.revealAt) / THROWN_SWORD_CATCH_UP), lag: sword.revealLag };
+      return { time: now - base - thrown.revealLag * Math.max(0, 1 - (now - thrown.revealAt) / THROWN_WEAPON_CATCH_UP), lag: thrown.revealLag };
     }
 
-    // Where each thrown sword is drawn this frame (in scene pixels), plus the effects for what the
-    // screen now shows: the throw itself, a sword glancing off, and a sword sticking in.
-    function thrownSwordViews(now, frame, rects, width, art) {
+    // Where each thrown weapon is drawn this frame (in scene pixels), plus the effects for what the
+    // screen now shows: the throw itself, a weapon glancing off, and a weapon sticking in.
+    function thrownWeaponViews(now, frame, rects, width, art) {
       const views = [];
       const sparks = ["#ffffff", "#fff2a8", "#ffbe4a"];
 
-      thrownSwords.forEach((sword) => {
-        if (sword.fallen) {
+      thrownWeapons.forEach((thrown) => {
+        if (thrown.fallen) {
           return;
         }
 
-        const { time, lag } = swordDisplayTime(sword, now);
-        const state = swordStateAt(sword, time);
+        const { time, lag } = thrownWeaponDisplayTime(thrown, now);
+        const state = thrownWeaponStateAt(thrown, time);
 
-        // Not thrown yet on this screen: the sword is still in the thrower's hand.
+        // Not thrown yet on this screen: the weapon is still in the thrower's hand.
         if (!state) {
           return;
         }
 
-        if (!sword.revealAt) {
-          const launch = sword.segments[0];
-          sword.revealAt = now;
-          sword.revealLag = lag;
+        if (!thrown.revealAt) {
+          const launch = thrown.segments[0];
+          thrown.revealAt = now;
+          thrown.revealLag = lag;
 
           if (!launch.resting && time - launch.at < 250) {
-            fighterFx[sword.owner].throwStart = now - (time - launch.at);
-            playSwingSound("sword", .8);
+            fighterFx[thrown.owner].throwStart = now - (time - launch.at);
+            playSwingSound(thrown.weapon, SWING_SOUND_RATES[thrown.weapon] * .8);
           }
         }
 
@@ -5921,37 +6159,39 @@
         let view;
 
         if (state.resting) {
-          const anchor = restingSwordAnchor(segment, rects, frame);
-          view = { sword, resting: true, x: anchor.x / frame.width * width, y: (1 - anchor.y / frame.height) * SCENE_HEIGHT, angle: segment.angle };
+          const anchor = restingWeaponAnchor(segment, rects, frame);
+          view = { thrown, resting: true, x: anchor.x / frame.width * width, y: (1 - anchor.y / frame.height) * SCENE_HEIGHT, angle: segment.angle };
         } else {
           const toScene = (flight) => ({ x: flight.x * width, y: (1 - flight.y) * SCENE_HEIGHT });
           const point = toScene(state);
-          // A thrown sword flies point first, tipping down as it falls. One that glanced off tumbles.
-          const spin = (segment.vx < 0 ? -1 : 1) * 14 * (time - segment.at) / 1000;
-          const angle = segment.harmful
+          const { spin } = WEAPONS[thrown.weapon].throw;
+          // A sword or spear flies point first, tipping down as it falls. A warhammer tumbles end
+          // over end, and so does anything that glanced off.
+          const turning = (segment.vx < 0 ? -1 : 1) * (segment.harmful ? spin : 14) * (time - segment.at) / 1000;
+          const angle = segment.harmful && !spin
             ? Math.atan2(-state.vy * frame.height, state.vx * frame.width)
-            : Math.atan2(-segment.vy * frame.height, segment.vx * frame.width || 1) + spin;
+            : Math.atan2(-segment.vy * frame.height, segment.vx * frame.width || 1) + turning;
           view = {
-            sword,
+            thrown,
             resting: false,
             ...point,
             angle,
-            trail: segment.harmful ? [toScene(swordFlightAt(segment, Math.max(segment.at, time - 90))), toScene(swordFlightAt(segment, Math.max(segment.at, time - 45)))] : null
+            trail: segment.harmful ? [toScene(throwFlightAt(segment, Math.max(segment.at, time - 90))), toScene(throwFlightAt(segment, Math.max(segment.at, time - 45)))] : null
           };
         }
 
-        if (sword.shownSegment !== segment) {
-          const firstLook = !sword.shownSegment;
-          sword.shownSegment = segment;
+        if (thrown.shownSegment !== segment) {
+          const firstLook = !thrown.shownSegment;
+          thrown.shownSegment = segment;
 
           if (!firstLook && segment.resting) {
             spawnDust(view.x, view.y - 1, art.dust, 0);
             spawnParticles({ x: view.x, y: view.y - 2, count: 6, colors: sparks, speed: [30, 80], angle: -Math.PI / 2, spread: 2.2, gravity: 220, life: [.12, .3] });
             playImpactSound("stick");
-          } else if (!firstLook && (segment.kind === "hit" || segment.kind === "wall")) {
+          } else if (!firstLook && (segment.cause === "hit" || segment.cause === "wall")) {
             spawnParticles({ x: view.x, y: view.y, count: 9, colors: sparks, speed: [40, 110], angle: segment.vx < 0 ? Math.PI : 0, spread: 2.6, gravity: 240, life: [.12, .32] });
 
-            if (segment.kind === "wall") {
+            if (segment.cause === "wall") {
               playImpactSound("clang");
             }
           }
@@ -5963,22 +6203,24 @@
       return views;
     }
 
-    // Stuck swords sit behind the fighters, point buried in the platform: the platform's top edge
-    // hides the last few pixels of the blade. A faint glow and a glint mark them as up for grabs.
-    function drawRestingSwords(ctx, views, t) {
+    // Stuck weapons sit behind the fighters, leading end buried in the platform: the platform's top
+    // edge hides its last few pixels. A faint glow and a glint mark them as up for grabs.
+    function drawRestingWeapons(ctx, views, t) {
       views.filter((view) => view.resting).forEach((view) => {
+        const { thrown } = view;
         const dirX = Math.cos(view.angle);
         const dirY = Math.sin(view.angle);
-        const buried = 3;
-        const middleX = Math.round(view.x + dirX * (buried - SWORD_LENGTH + LOOSE_SWORD_MIDDLE));
-        const middleY = Math.round(view.y + dirY * (buried - SWORD_LENGTH + LOOSE_SWORD_MIDDLE));
-        const glint = (t * 1000 + view.sword.id * 377) % 1700;
+        // From the buried end back to the middle of the weapon.
+        const back = 3 - WEAPONS[thrown.weapon].throw.tip * SCENE_HEIGHT;
+        const middleX = Math.round(view.x + dirX * back);
+        const middleY = Math.round(view.y + dirY * back);
+        const glint = (t * 1000 + thrown.id * 377) % 1700;
         ctx.save();
         ctx.beginPath();
         ctx.rect(-8, -8, ctx.canvas.width + 16, Math.round(view.y) + 9);
         ctx.clip();
-        ditherDisc(ctx, middleX, middleY, 7, "#ffd76a", .14 + Math.sin(t * 4 + view.sword.id) * .05);
-        ctx.drawImage(looseSwordSprite(view.sword.owner, view.angle), middleX - 16, middleY - 16);
+        ditherDisc(ctx, middleX, middleY, 7, "#ffd76a", .14 + Math.sin(t * 4 + thrown.id) * .05);
+        drawLooseWeapon(ctx, thrown, view.angle, middleX, middleY);
 
         if (glint < 220) {
           const along = glint / 220 * 16 - 8;
@@ -5989,8 +6231,8 @@
       });
     }
 
-    // Flying swords go in front of the fighters, with a fading streak along their path.
-    function drawFlyingSwords(ctx, views) {
+    // Flying weapons go in front of the fighters, with a fading streak along their path.
+    function drawFlyingWeapons(ctx, views) {
       views.filter((view) => !view.resting).forEach((view) => {
         if (view.trail) {
           const [far, near] = view.trail;
@@ -6001,7 +6243,7 @@
           ctx.globalAlpha = 1;
         }
 
-        ctx.drawImage(looseSwordSprite(view.sword.owner, view.angle), Math.round(view.x) - 16, Math.round(view.y) - 16);
+        drawLooseWeapon(ctx, view.thrown, view.angle, view.x, view.y);
       });
     }
 
@@ -6030,13 +6272,13 @@
       });
     }
 
-    // Shows the pickup key over a sword whenever a fighter on this screen is close enough to grab
-    // it, whether the sword floats over a weapon platform or is stuck where it was thrown.
-    function drawPickupPrompts(ctx, rects, platforms, swordViews, frame, now, t) {
+    // Shows the pickup key over a weapon whenever an empty-handed fighter on this screen is close
+    // enough to grab it, whether it floats over a weapon platform or is stuck where it was thrown.
+    function drawPickupPrompts(ctx, rects, platforms, weaponViews, frame, now, t) {
       const online = multiplayerMatchActive();
       const candidates = online ? [multiplayer.localPlayerIndex] : [0, 1];
       const prompts = candidates
-        .filter((index) => !players[index].isDead && players[index].weapon !== "sword")
+        .filter((index) => !players[index].isDead && players[index].weapon === "fists")
         .map((index) => {
           const target = nearbyWeaponPlatform(players[index], rects);
           const platform = target && platforms.find((candidate) => candidate.weapon === target.weapon);
@@ -6046,9 +6288,9 @@
             return { index, key: target.weapon, x: platform.x + platform.w / 2, bottom: platform.y - 46 };
           }
 
-          const sword = nearbyThrownSword(players[index], rects, frame, now);
-          const view = sword && swordViews.find((candidate) => candidate.sword === sword && candidate.resting);
-          return view ? { index, key: sword, x: view.x, bottom: view.y - 46 } : null;
+          const thrown = nearbyThrownWeapon(players[index], rects, frame, now);
+          const view = thrown && weaponViews.find((candidate) => candidate.thrown === thrown && candidate.resting);
+          return view ? { index, key: thrown, x: view.x, bottom: view.y - 46 } : null;
         })
         .filter(Boolean);
 
@@ -6135,25 +6377,25 @@
       art.drawBackground(ctx, t);
       let rects = [];
       let platforms = [];
-      let swordViews = [];
+      let weaponViews = [];
 
       if (playing) {
         rects = mapPlatformRects(platformClock(now));
         platforms = scenePlatforms(rects, frame, scale);
-        // Worked out before the fighters, who keep a thrown sword in hand until it shows here.
-        swordViews = thrownSwordViews(now, frame, rects, width, art);
+        // Worked out before the fighters, who keep a thrown weapon in hand until it shows here.
+        weaponViews = thrownWeaponViews(now, frame, rects, width, art);
         art.drawPlatforms(ctx, platforms.filter((platform) => !platform.weapon), t);
         drawWeaponPlatforms(ctx, platforms.filter((platform) => platform.weapon), now, t);
-        drawRestingSwords(ctx, swordViews, t);
+        drawRestingWeapons(ctx, weaponViews, t);
         drawFighters(ctx, now, frame, scale, platforms, art);
-        drawFlyingSwords(ctx, swordViews);
+        drawFlyingWeapons(ctx, weaponViews);
         drawParticles(ctx);
       }
 
       art.drawForeground(ctx, t);
 
       if (playing) {
-        drawPickupPrompts(ctx, rects, platforms, swordViews, frame, now, t);
+        drawPickupPrompts(ctx, rects, platforms, weaponViews, frame, now, t);
       }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -6180,7 +6422,7 @@
       art.drawBackground(layer.ctx, 4);
       art.drawPlatforms(layer.ctx, platforms, 4);
       spawns.forEach(([x, y], index) => {
-        drawSpriteAt(layer.ctx, fighterSprite(index, "idle", 0, 0, false).canvas, Math.round(x), Math.round(SCENE_HEIGHT - y), index === 0 ? 1 : -1);
+        drawSpriteAt(layer.ctx, fighterSprite(index, "idle", 0, 0, "fists").canvas, Math.round(x), Math.round(SCENE_HEIGHT - y), index === 0 ? 1 : -1);
       });
       art.drawForeground(layer.ctx, 4);
       return layer.canvas.toDataURL();
@@ -6196,11 +6438,56 @@
       });
     }
 
+    // Every fighter pose with every weapon, and every angle of a thrown weapon, is drawn ahead of
+    // time in small batches while the browser is idle (the menus leave plenty of that), so grabbing
+    // a new weapon or throwing one never holds up a frame mid-fight to draw sprites.
+    const POSE_FRAMES = { idle: 2, walk: 4, attack: 3, throw: 2, dash: 1, rise: 1, fall: 1, hit: 1, dead: 2 };
+
+    function prepareSprites() {
+      const jobs = [];
+
+      ["fists", ...WEAPON_KINDS].forEach((weapon) => [0, 1].forEach((index) => {
+        Object.entries(POSE_FRAMES).forEach(([pose, frames]) => {
+          for (let frame = 0; frame < frames; frame += 1) {
+            for (let scarfPhase = 0; scarfPhase < 4; scarfPhase += 1) {
+              jobs.push(() => fighterSprite(index, pose, frame, scarfPhase, weapon));
+            }
+          }
+        });
+
+        // A dash leaves ghosts behind it, and a fresh hit flashes white.
+        for (let scarfPhase = 0; scarfPhase < 4; scarfPhase += 1) {
+          jobs.push(() => fighterSprite(index, "dash", 0, scarfPhase, weapon, "ghost"));
+          jobs.push(() => fighterSprite(index, "hit", 0, scarfPhase, weapon, "flash"));
+        }
+
+        if (weapon !== "fists") {
+          for (let step = 0; step < 32; step += 1) {
+            jobs.push(() => looseWeaponSprite(weapon, index, step / 32 * Math.PI * 2));
+          }
+        }
+      }));
+      WEAPON_KINDS.forEach((kind) => jobs.push(() => floatingWeaponSprite(kind)));
+
+      const whenIdle = window.requestIdleCallback || ((callback) => window.setTimeout(() => callback({ timeRemaining: () => 6 }), 50));
+      const work = (deadline) => {
+        while (jobs.length && deadline.timeRemaining() > 1) {
+          jobs.shift()();
+        }
+
+        if (jobs.length) {
+          whenIdle(work);
+        }
+      };
+      whenIdle(work);
+    }
+
     // Initial page setup.
     setSwingVolume(volumeSlider.value);
     showHelpPage("single");
     showMainMenu(true);
     paintMapPreviews();
+    prepareSprites();
     requestAnimationFrame(update);
 
     window.attackPlayer = startAttack;
