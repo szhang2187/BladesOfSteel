@@ -1,65 +1,40 @@
 # Blades of Steel
 
-A simple 16-bit style two-player platformer fencing game built with HTML, CSS, and JavaScript.
+A 16-bit style fencing platformer for two players, on one keyboard or online. It runs in the browser with no install and no game server.
 
-## Play
+**[Play it now](https://szhang2187.github.io/BladesOfSteel/)**
 
-GitHub Pages link:
+Built with plain HTML, CSS and JavaScript, WebRTC and MQTT.
 
-https://szhang2187.github.io/BladesOfSteel/
+## Highlights
 
-## Features
-
-- Local two-player combat
-- Online multiplayer lobbies with 4 digit join codes that work across devices and networks
-- 16-bit pixel art: animated fencers, layered map scenery, hit sparks, dash trails, and screen shake
-- HP bars and three-life match system
-- Big arenas with 9 or 10 platforms each, every one reachable with a jump or double jump
-- Fists to start, plus swords, spears, and warhammers that appear on glowing weapon platforms at random spots
-- Online weapon throwing: a thrown weapon arcs under gravity and hits much harder than a swing
-- Dashing, jump, and double jump
-- Dash invulnerability
-- Map selection screen
-- Settings screen with sound effect volume
-- Help screen with controls
-- Three maps:
-  - Weizen Farm
-  - Ashigaru Forest
-  - Neo York
+- **Online play without a game server.** Join with a 4-digit code. Matches use a direct WebRTC link and switch to public MQTT relays if it fails.
+- **Netcode built for fast fights.** Your own fighter moves instantly, your opponent's movement is smoothed, and hits are judged with lag compensation.
+- **All pixel art drawn in code.** Fighters, weapons and scenery are rendered on a canvas, with no image files.
+- **Four ways to fight.** Fists, sword, spear and warhammer each have their own reach, speed and damage, and the weapons can be thrown online.
+- **Three maps:** Weizen Farm, Ashigaru Forest and Neo York.
 
 ## Controls
 
-Singleplayer:
+| Action | Online | Local player 1 | Local player 2 |
+| --- | --- | --- | --- |
+| Move | `A` / `D` | `A` / `D` | `Left` / `Right` |
+| Jump (press again to double jump) | `Space` | `W` | `Up` |
+| Attack | Left click | `E` | `Enter` |
+| Pick up a weapon | `E` | `E` | `Enter` |
+| Throw weapon | Right click | Not available | Not available |
+| Dash (can't be hit) | `Q` or `R` | `R` | `/` |
 
-Player 1:
+Local two-player is called **Singleplayer Mode** in the menu.
 
-- Move: `A` / `D`
-- Jump: `W`
-- Double jump: press `W` again in the air
-- Attack or pick up a weapon: `E`
-- Dash: `R`
+## Play online
 
-Player 2:
+1. Both players choose Multiplayer Mode and enter a name.
+2. One player chooses Create Game and shares the 4 digit join code.
+3. The other player chooses Join Game and enters that code.
+4. When both players are in the lobby, the match starts automatically.
 
-- Move: `Left Arrow` / `Right Arrow`
-- Jump: `Up Arrow`
-- Double jump: press `Up Arrow` again in the air
-- Attack or pick up a weapon: `Enter`
-- Dash: `/`
-
-Multiplayer:
-
-Each player uses the same controls on their own computer:
-
-- Move: `A` / `D`
-- Jump: `Space`
-- Double jump: press `Space` again in the air
-- Attack: left click
-- Throw your weapon: right click
-- Pick up a weapon: `E`
-- Dash: `Q` (`R` also works). You can't be hit during a dash, so it's how you slip through an attack, thrown weapons included.
-
-## How To Win
+## How to win
 
 Each player starts with 100 HP and three lives. When a player loses all HP or falls into the void on maps that allow it, they lose a life. The first player to remove all three of the other player's lives wins.
 
@@ -76,12 +51,34 @@ Weapons:
 | Spear | 18 | the longest, half again a sword's | slow | 65 | about three quarters of the arena |
 | Warhammer | 40 | a little shorter than a sword's | very slow, with a long wind-up | 50 | about a third of the arena |
 
+<details>
+<summary>More weapon details</summary>
+
 - The spear is driven out in a two-handed lunge. The warhammer is swung overhead and slammed down in front.
 - In multiplayer, right click throws your weapon. It flies off and falls under the same gravity as the fighters, so it carries much farther from a high platform. You're back to fists once it leaves your hand. A sword or spear flies point first; a warhammer tumbles end over end.
 - A thrown weapon that hits someone glances off and drops. One that misses sticks where it lands. Either way, either player can grab it with `E`. A weapon that falls into the void is lost. No new weapon platform appears while a thrown weapon is still in the arena.
 - Everyone goes back to fists when a life is lost.
 
-## Multiplayer Notes
+</details>
+
+## Run it locally
+
+Open `index.html` in a browser, or start a local server from the project folder:
+
+```powershell
+python -m http.server 8000
+```
+
+Then visit:
+
+```text
+http://localhost:8000
+```
+
+## Technical details
+
+<details>
+<summary>How multiplayer works</summary>
 
 Multiplayer works between any two devices with a browser and an internet connection, on different networks too. The site stays hosted on GitHub Pages with no game server. Each lobby uses two connection paths at once:
 
@@ -101,21 +98,20 @@ How a match stays smooth:
 - **Moving platforms line up.** Both screens run Neo York's platforms on the host's clock, so they're in the same place for both players.
 - **Nothing slow happens mid-fight.** Every fighter pose with every weapon, and every angle of a thrown weapon, is drawn ahead of time while you're in the menus, and the sound engine starts with your first click or key press. Picking up a new weapon or throwing one never holds up a frame.
 
-To play multiplayer:
+</details>
 
-1. Both players choose Multiplayer Mode and enter a name.
-2. One player chooses Create Game and shares the 4 digit join code.
-3. The other player chooses Join Game and enters that code.
-4. When both players are in the lobby, the match starts automatically.
-
-Troubleshooting:
+<details>
+<summary>Multiplayer troubleshooting</summary>
 
 - Both players need the same version of the page. After an update, refresh (Ctrl+Shift+R) on every device; different versions can't see each other's lobbies.
 - Open the browser console (F12). It shows `Multiplayer: using direct peer-to-peer link` or `Multiplayer: using relay servers`.
 - Add `?net=relay` or `?net=direct` to the page URL to test one path at a time. Both players must use the same setting.
 - To let more players use the direct link, add TURN servers to `MULTIPLAYER_TURN_SERVERS` in `index.html`, for example from a free Metered or ExpressTURN account.
 
-## Graphics
+</details>
+
+<details>
+<summary>Graphics</summary>
 
 Everything in a match is pixel art drawn in code on one small canvas (360 pixels tall), then scaled up with crisp pixels the way a 16-bit console would. There are no image files to edit:
 
@@ -124,20 +120,11 @@ Everything in a match is pixel art drawn in code on one small canvas (360 pixels
 - Platform layouts are in `WEIZEN_LAYOUT`, `ASHIGARU_LAYOUT`, and `NEO_LAYOUT`, as fractions of the screen. Damage, reach, and timing for every weapon are in `WEAPONS`, along with each weapon's thrown damage, speed, and arc under `throw`.
 - The fighter elements in the page are invisible hitboxes, so changing the art never changes gameplay.
 
-## Publishing
+</details>
+
+<details>
+<summary>Publishing</summary>
 
 GitHub Pages serves the site from the `gh-pages` branch. The `Publish site` workflow in `.github/workflows/publish-gh-pages.yml` fast-forwards `gh-pages` to `main` on every push. Pushing to `main` puts the game live within a minute or two.
 
-## Run Locally
-
-Open `index.html` in a browser, or start a local server from the project folder:
-
-```powershell
-python -m http.server 8000
-```
-
-Then visit:
-
-```text
-http://localhost:8000
-```
+</details>
